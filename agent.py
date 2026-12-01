@@ -463,12 +463,27 @@ class Handler(BaseHTTPRequestHandler):
                     QUEUE.remove(job_id)
                 self.send_json({"job": job_snapshot()[0]})
                 return
-            process = PROCESSES.get(job_id)
-            if not process:
-                self.send_json({"error": "This job is not running locally."}, 400)
-                return
-            job["status"] = "stopped"
+            if job.get("mode") == "github-actions":
+                if not job.get("run_id"):
+                    self.send_json({"error": "GitHub has not returned a run ID yet. Refresh in a few seconds and try again."}, 400)
+                    return
+                remote = job.get("repository", "")
+                run_id = job["run_id"]
+                job["status"] = "cancel_requested"
+                process = None
+            else:
+                process = PROCESSES.get(job_id)
+                if not process:
+                    self.send_json({"error": "This job is not running locally."}, 400)
+                    return
+                job["status"] = "stopped"
         try:
+            if job.get("mode") == "github-actions":
+                github_request("POST", f"/repos/{remote}/actions/runs/{run_id}/cancel")
+                with LOCK:
+                    job["status"] = "cancel_requested"
+                self.send_json({"job": next((j for j in job_snapshot() if j["id"] == job_id), {})})
+                return
             if os.name == "nt":
                 subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                                capture_output=True, timeout=5, check=False,
@@ -500,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                     if target:
                         target["status"] = run.get("status") if run.get("status") != "completed" else run.get("conclusion", "completed")
                         target["run_url"] = run.get("html_url")
+                        target["run_id"] = run.get("id")
                         target["output"] = "GitHub Actions status: " + str(target["status"])
                 self.send_json({"job": next(item for item in job_snapshot() if item["id"] == job_id)})
             else:
