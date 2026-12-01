@@ -32,7 +32,7 @@ The included workflow supports:
 - **Build:** Node projects with a lockfile and build script, or Python projects with source files.
 - **Test:** Node projects with a lockfile and test script, or Python projects with a `tests/` directory.
 
-The workflow may install project dependencies on the GitHub runner for Node/Python tests. Review dependency files and workflow code before approving. CloudPilot does not dispatch user-edited workflows; it checks for the named CloudPilot workflow and standard runner configuration.
+The workflow may install project dependencies on the GitHub runner for Node/Python tests. Review dependency files and workflow code before approving. CloudPilot dispatches only the reviewed workflow file matching the version shipped with this app. If that workflow file is edited, cloud dispatch is blocked until the app is updated to review the new version.
 
 ## Limits
 
