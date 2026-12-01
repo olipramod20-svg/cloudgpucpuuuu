@@ -218,7 +218,7 @@ def command_for(task, path):
         return None
     if record["kind"] == "node":
         if os.name == "nt" and record["npm"].lower().endswith((".cmd", ".bat")):
-            return ["cmd.exe", "/d", "/s", "/c", f'"{record["npm"]}" run {task}']
+            return ["cmd.exe", "/d", "/s", "/c", f'""{record["npm"]}" run {task}"']
         return [record["npm"], "run", task]
     if record["kind"] == "python-build":
         return [record["python"], "-m", "compileall", "-q", "."]
@@ -323,14 +323,15 @@ def cloud_info():
         if not token:
             return {"available": False, "message": "Install GitHub CLI and sign in to use cloud jobs."}
         path = ".github/workflows/cloudpilot.yml"
-        file = github_request("GET", f"/repos/{repo['full_name']}/contents/{path}")
+        branch = repo_info.get("branch") or repo.get("default_branch")
+        ref_query = urllib.parse.urlencode({"ref": branch})
+        file = github_request("GET", f"/repos/{repo['full_name']}/contents/{path}?{ref_query}")
         workflow_text = base64.b64decode(file.get("content", "")).decode("utf-8", "replace")
         safe = (file.get("sha") == EXPECTED_WORKFLOW_BLOB_SHA and "name: CloudPilot free jobs" in workflow_text
                 and "workflow_dispatch:" in workflow_text and "runs-on: ubuntu-latest" in workflow_text
                 and "contents: read" in workflow_text)
         if not safe:
             return {"available": False, "message": "The repository workflow does not match CloudPilot's standard-runner workflow. Review the workflow before enabling cloud runs."}
-        branch = repo_info.get("branch") or repo.get("default_branch")
         return {"available": True, "repo": repo["full_name"], "branch": branch,
                 "visibility": "public", "workflow": path,
                 "message": "Public repository on a standard GitHub-hosted runner. The current branch's code will be checked out by the workflow."}
@@ -344,13 +345,14 @@ def dispatch_cloud(task, approved):
         raise RuntimeError("Only the build and test workflow choices are allowed.")
     repo_info, repo = github_project()
     workflow_path = ".github/workflows/cloudpilot.yml"
-    file = github_request("GET", f"/repos/{repo['full_name']}/contents/{workflow_path}")
+    branch = repo_info.get("branch") or repo.get("default_branch")
+    ref_query = urllib.parse.urlencode({"ref": branch})
+    file = github_request("GET", f"/repos/{repo['full_name']}/contents/{workflow_path}?{ref_query}")
     workflow_text = base64.b64decode(file.get("content", "")).decode("utf-8", "replace")
     if not (file.get("sha") == EXPECTED_WORKFLOW_BLOB_SHA and "name: CloudPilot free jobs" in workflow_text
             and "workflow_dispatch:" in workflow_text and "runs-on: ubuntu-latest" in workflow_text
             and "contents: read" in workflow_text):
         raise RuntimeError("CloudPilot's reviewed workflow is missing or changed; refusing to dispatch.")
-    branch = repo_info.get("branch") or repo.get("default_branch")
     github_request("POST", f"/repos/{repo['full_name']}/actions/workflows/cloudpilot.yml/dispatches",
                    {"ref": branch, "inputs": {"task": task}})
     job = {"id": uuid.uuid4().hex[:10], "task": task, "mode": "github-actions", "status": "queued",
