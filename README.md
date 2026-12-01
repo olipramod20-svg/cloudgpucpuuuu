@@ -22,6 +22,10 @@ CloudPilot is a Windows-first, local-first helper for choosing where supported b
 
 The local companion has no third-party Python dependencies. It listens only on a temporary local address on `127.0.0.1`; device data and local output stay on this computer.
 
+## Opening the GitHub Pages preview
+
+A GitHub Pages URL can show the dashboard, but the hosted page cannot control your laptop or run local jobs. For those features, download the repository ZIP, extract it, and double-click `start_windows.bat`. Use the local browser page that opens.
+
 ## Optional GitHub Actions
 
 For cloud build/test jobs, the selected project must be a **public GitHub repository** containing `.github/workflows/cloudpilot.yml`. CloudPilot blocks private repositories in free-only mode because it cannot guarantee their included minutes will not run out.
