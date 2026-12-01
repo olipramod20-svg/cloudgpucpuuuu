@@ -30,9 +30,9 @@ Checked **December 1, 2026** against provider documentation. Free quotas and pro
 
 ## First-version choices
 
-1. **Implement now:** local browser-visible device hints and transparent provider catalog. Browser hints are incomplete; a native companion is needed for trustworthy system load, VRAM, process usage, and power-aware scheduling.
-2. **First real cloud job integration:** GitHub Actions for builds/tests, because the repo workflow model and billing rules are documented. Public repositories have free standard runner usage; private repositories have a monthly allowance.
-3. **Manual launch links:** Kaggle, Colab, Paperspace, and Lightning AI. The app should not upload code or start a session automatically in the first version.
-4. **Narrow API integration later:** Hugging Face ZeroGPU only for user-approved calls to eligible hosted Spaces.
+1. **Implemented:** a Windows-first local companion and browser dashboard. It reads CPU load, RAM, battery, and NVIDIA GPU details where available; other GPU vendors and some laptop sensor details remain unavailable. Local jobs run from an in-memory queue after per-job command approval.
+2. **Implemented with a strict gate:** GitHub Actions dispatch for this repository’s named CloudPilot workflow only, and public repositories only. It uses a standard ubuntu-latest runner, read-only contents permission, and a 15-minute timeout. Cloud dispatch asks before the runner checks out the repository code.
+3. **Manual launch links:** Kaggle, Colab, Paperspace, Lightning AI, and the other researched providers. The app does not upload local folders or start their notebook sessions.
+4. **Not integrated:** Hugging Face ZeroGPU is an eligible hosted-Space API quota, not general-purpose arbitrary GPU execution.
 5. **No free cloud gaming promise:** none of these options guarantees an always-on game VM with low latency, controller support, and streaming.
 6. **No paid fallback:** Modal, Google Cloud Run overage, cloud trials, or any provider with possible paid usage must stay disabled unless the user explicitly changes the policy and configures a spend cap.
