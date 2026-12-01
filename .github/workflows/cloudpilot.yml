@@ -1,0 +1,59 @@
+name: CloudPilot free jobs
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Choose a supported job
+        required: true
+        type: choice
+        options:
+          - build
+          - test
+
+permissions:
+  contents: read
+
+jobs:
+  run-supported-task:
+    name: CloudPilot \${{ inputs.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this public repository
+        uses: actions/checkout@v4
+
+      - name: Run selected build or test task
+        shell: bash
+        env:
+          TASK: \${{ inputs.task }}
+        run: |
+          set -euo pipefail
+          if [[ "$TASK" == "build" ]]; then
+            if [[ -f package.json ]]; then
+              node -e "process.exit(require('./package.json').scripts?.build ? 0 : 1)" || { echo "No npm build script is defined."; exit 2; }
+              if [[ -f package-lock.json ]]; then npm ci --ignore-scripts; else echo "A package-lock.json is required for safe reproducible installs."; exit 2; fi
+              npm run build
+            elif [[ -f pyproject.toml || -f requirements.txt ]]; then
+              python -m compileall -q .
+            else
+              echo "No supported Node or Python build was found."
+              exit 2
+            fi
+          elif [[ "$TASK" == "test" ]]; then
+            if [[ -f package.json ]]; then
+              node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" || { echo "No npm test script is defined."; exit 2; }
+              if [[ -f package-lock.json ]]; then npm ci --ignore-scripts; else echo "A package-lock.json is required for safe reproducible installs."; exit 2; fi
+              npm test
+            elif [[ -d tests ]]; then
+              if [[ -f requirements.txt ]]; then python -m pip install --disable-pip-version-check -r requirements.txt; fi
+              python -m pip install --disable-pip-version-check pytest
+              python -m pytest
+            else
+              echo "No supported Node test script or Python tests/ folder was found."
+              exit 2
+            fi
+          else
+            echo "Unsupported task."
+            exit 2
+          fi
