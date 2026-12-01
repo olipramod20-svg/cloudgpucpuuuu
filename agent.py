@@ -30,6 +30,7 @@ QUEUE: list[str] = []
 PROCESSES: dict[str, subprocess.Popen] = {}
 CPU_PREVIOUS = None
 GITHUB_API = "https://api.github.com"
+EXPECTED_WORKFLOW_BLOB_SHA = "c005dd998e10dd27cbf935d7e57754bd55fb9855"
 
 def json_bytes(value):
     return json.dumps(value).encode("utf-8")
@@ -324,8 +325,9 @@ def cloud_info():
         path = ".github/workflows/cloudpilot.yml"
         file = github_request("GET", f"/repos/{repo['full_name']}/contents/{path}")
         workflow_text = base64.b64decode(file.get("content", "")).decode("utf-8", "replace")
-        safe = ("name: CloudPilot free jobs" in workflow_text and "workflow_dispatch:" in workflow_text
-                and "runs-on: ubuntu-latest" in workflow_text and "contents: read" in workflow_text)
+        safe = (file.get("sha") == EXPECTED_WORKFLOW_BLOB_SHA and "name: CloudPilot free jobs" in workflow_text
+                and "workflow_dispatch:" in workflow_text and "runs-on: ubuntu-latest" in workflow_text
+                and "contents: read" in workflow_text)
         if not safe:
             return {"available": False, "message": "The repository workflow does not match CloudPilot's standard-runner workflow. Review the workflow before enabling cloud runs."}
         branch = repo_info.get("branch") or repo.get("default_branch")
@@ -344,8 +346,9 @@ def dispatch_cloud(task, approved):
     workflow_path = ".github/workflows/cloudpilot.yml"
     file = github_request("GET", f"/repos/{repo['full_name']}/contents/{workflow_path}")
     workflow_text = base64.b64decode(file.get("content", "")).decode("utf-8", "replace")
-    if not ("name: CloudPilot free jobs" in workflow_text and "workflow_dispatch:" in workflow_text
-            and "runs-on: ubuntu-latest" in workflow_text and "contents: read" in workflow_text):
+    if not (file.get("sha") == EXPECTED_WORKFLOW_BLOB_SHA and "name: CloudPilot free jobs" in workflow_text
+            and "workflow_dispatch:" in workflow_text and "runs-on: ubuntu-latest" in workflow_text
+            and "contents: read" in workflow_text):
         raise RuntimeError("CloudPilot's reviewed workflow is missing or changed; refusing to dispatch.")
     branch = repo_info.get("branch") or repo.get("default_branch")
     github_request("POST", f"/repos/{repo['full_name']}/actions/workflows/cloudpilot.yml/dispatches",
