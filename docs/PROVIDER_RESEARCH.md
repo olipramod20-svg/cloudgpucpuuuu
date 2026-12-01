@@ -31,7 +31,7 @@ Checked **December 1, 2026** against provider documentation. Free quotas and pro
 ## First-version choices
 
 1. **Implemented:** a Windows-first local companion and browser dashboard. It reads CPU load, RAM, battery, and NVIDIA GPU details where available; other GPU vendors and some laptop sensor details remain unavailable. Local jobs run from an in-memory queue after per-job command approval.
-2. **Implemented with a strict gate:** GitHub Actions dispatch for this repository’s named CloudPilot workflow only, and public repositories only. It uses a standard ubuntu-latest runner, read-only contents permission, and a 15-minute timeout. Cloud dispatch asks before the runner checks out the repository code.
+2. **Implemented with a strict gate:** GitHub Actions dispatch for this repository’s named CloudPilot workflow only, and public repositories only. It checks the exact reviewed workflow file version, then uses a standard ubuntu-latest runner, read-only contents permission, and a 15-minute timeout. Editing the workflow blocks dispatch until a reviewed app update. Cloud dispatch asks before the runner checks out repository code.
 3. **Manual launch links:** Kaggle, Colab, Paperspace, Lightning AI, and the other researched providers. The app does not upload local folders or start their notebook sessions.
 4. **Not integrated:** Hugging Face ZeroGPU is an eligible hosted-Space API quota, not general-purpose arbitrary GPU execution.
 5. **No free cloud gaming promise:** none of these options guarantees an always-on game VM with low latency, controller support, and streaming.
