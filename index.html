@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>CloudPilot — Free Compute Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="CloudPilot home"><span class="brand-mark">◈</span><span>cloudpilot</span></a>
+      <div class="workspace-label">PERSONAL WORKSPACE</div>
+      <nav class="nav">
+        <a class="nav-item active" href="#overview"><span>◫</span> Overview</a>
+        <a class="nav-item" href="#providers"><span>▦</span> Providers <span class="nav-count" id="provider-count">0</span></a>
+        <a class="nav-item" href="#activity"><span>◷</span> Activity</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="safety-card"><span class="shield">⬡</span><div><strong>Free only mode</strong><small>Paid compute stays off</small></div><span class="toggle on" aria-label="Free-only mode enabled"><i></i></span></div>
+        <div class="profile"><div class="avatar">Y</div><div><strong>Your workspace</strong><small>Local prototype</small></div><span class="dots">•••</span></div>
+      </div>
+    </aside>
+
+    <main class="main" id="overview">
+      <header class="topbar">
+        <div class="crumb">Workspace <span>/</span> Overview</div>
+        <div class="top-actions"><span class="prototype-pill"><i></i> Prototype · cloud runs not connected</span><button class="icon-button" title="Notifications">♧</button></div>
+      </header>
+
+      <section class="welcome">
+        <div><p class="eyebrow">COMPUTE CONTROL CENTER</p><h1>Good compute starts <span>right here.</span></h1><p class="subtitle">Check your laptop first. See which free resources could help when it needs a boost.</p></div>
+        <button class="button secondary" id="refresh-hardware">↻ <span>Refresh device</span></button>
+      </section>
+
+      <section class="notice" role="status"><div class="notice-icon">i</div><div><strong>This is a dashboard prototype</strong><p>It detects limited browser-visible device info and shows researched providers. It does not upload files or start cloud jobs.</p></div><a href="docs/PROVIDER_RESEARCH.md">How this works ↗</a></section>
+
+      <section class="section-head"><div><h2>Your device</h2><p>Browser-reported estimates · some details may be hidden by your browser</p></div><span class="live-label"><i></i> LIVE CHECK</span></section>
+      <div class="device-grid">
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon purple">⌘</span><span class="metric-label">PROCESSOR</span></div><div class="metric-value" id="cpu-value">Checking…</div><div class="metric-foot" id="cpu-note">Browser-reported logical threads</div><div class="meter"><span id="cpu-meter"></span></div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▦</span><span class="metric-label">MEMORY</span></div><div class="metric-value" id="ram-value">Checking…</div><div class="metric-foot" id="ram-note">Approximate browser hint</div><div class="meter"><span id="ram-meter"></span></div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon green">◉</span><span class="metric-label">GRAPHICS</span></div><div class="metric-value" id="gpu-value">Checking…</div><div class="metric-foot" id="gpu-note">WebGPU support varies by browser</div><div class="meter"><span id="gpu-meter"></span></div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon orange">⌁</span><span class="metric-label">POWER</span></div><div class="metric-value" id="power-value">Checking…</div><div class="metric-foot" id="power-note">Battery information may be unavailable</div><div class="meter"><span id="power-meter"></span></div></article>
+      </div>
+
+      <section class="workload-panel">
+        <div class="workload-copy"><div class="eyebrow">TRY THE PLACEMENT PREVIEW</div><h2>Where should a job run?</h2><p>Pick a sample workload. CloudPilot will explain a possible placement using available device hints and provider limits.</p></div>
+        <div class="workload-controls"><label for="workload-select">Sample workload</label><div class="select-wrap"><select id="workload-select"><option value="build">Build and test · CPU</option><option value="ai">Small AI experiment · GPU</option><option value="large-ai">Heavy AI training · GPU</option><option value="game">Interactive game · low latency</option></select><span>⌄</span></div><button class="button primary" id="check-placement">Check placement <span>→</span></button></div>
+        <div class="placement-result hidden" id="placement-result" aria-live="polite"></div>
+      </section>
+
+      <section class="section-head providers-heading" id="providers"><div><h2>Free compute providers</h2><p>Verified options and their real limits · last checked Dec 1, 2026</p></div><div class="filter-group"><button class="filter active" data-filter="all">All <span id="all-count">0</span></button><button class="filter" data-filter="gpu">GPU <span id="gpu-count">0</span></button><button class="filter" data-filter="cpu">CPU <span id="cpu-count">0</span></button></div></section>
+      <div class="providers-grid" id="providers-grid"></div>
+
+      <section class="activity-section" id="activity"><div class="section-head"><div><h2>Recent activity</h2><p>Placement previews stay on this device</p></div><button class="text-button" id="clear-activity">Clear history</button></div><div class="activity-card" id="activity-list"><div class="empty-state"><span>◷</span><strong>No jobs yet</strong><small>Use the placement preview to see how routing decisions will look.</small></div></div></section>
+      <footer>CloudPilot is a prototype. Free tiers can change and availability is never assumed. <a href="docs/PROVIDER_RESEARCH.md">Provider sources and notes</a>.</footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
