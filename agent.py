@@ -57,7 +57,7 @@ def windows_battery():
         return None
     class POWER_STATUS(ctypes.Structure):
         _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte),
-                    ("BatteryLifePercent", ctypes.c_byte), ("SystemStatusFlag", ctypes.c_byte),
+                    ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_byte),
                     ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
     value = POWER_STATUS()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(value)):
@@ -71,7 +71,7 @@ def cpu_percent():
     global CPU_PREVIOUS
     if os.name != "nt":
         try:
-            return round(os.getloadavg()[0], 2), "load average (not percent)"
+            return None, "live CPU percentage sampling is Windows-only"
         except (AttributeError, OSError):
             return None, "not exposed"
     class FILETIME(ctypes.Structure):
@@ -195,7 +195,7 @@ def task_catalog(path):
             pass
     unique = {}
     for task in tasks:
-        unique[task["id"]] = task
+        unique.setdefault(task["id"], task)
     return list(unique.values())
 
 def project_info():
