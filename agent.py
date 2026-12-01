@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -531,6 +532,8 @@ if __name__ == "__main__":
     print(f"CloudPilot is starting at http://{HOST}:{PORT}")
     print("Local-only control server. Keep this window open while using the app.")
     try:
-        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        threading.Timer(0.8, lambda: webbrowser.open(f"http://{HOST}:{PORT}/")).start()
+        server.serve_forever()
     except KeyboardInterrupt:
         print("\nCloudPilot stopped.")
