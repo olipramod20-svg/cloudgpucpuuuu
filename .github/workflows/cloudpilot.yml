@@ -34,7 +34,7 @@ jobs:
               node -e "process.exit(require('./package.json').scripts?.build ? 0 : 1)" || { echo "No npm build script is defined."; exit 2; }
               if [[ -f package-lock.json ]]; then npm ci --ignore-scripts; else echo "A package-lock.json is required for safe reproducible installs."; exit 2; fi
               npm run build
-            elif [[ -f pyproject.toml || -f requirements.txt ]]; then
+            elif [[ -f pyproject.toml || -f requirements.txt || -f agent.py ]]; then
               python -m compileall -q .
             else
               echo "No supported Node or Python build was found."
