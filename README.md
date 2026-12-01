@@ -12,9 +12,9 @@ CloudPilot is a Windows-first, local-first helper for choosing where supported b
 
 ## Start on Windows
 
-1. Install Python 3.10 or later and Git.
+1. Install Python 3.10 or later. Git is only needed for selecting a project that uses GitHub Actions.
 2. Download or clone this repository.
-3. Double-click `start_windows.bat`. It starts the local companion and opens the dashboard at `http://127.0.0.1:8765`. Keep the console window open while using CloudPilot.
+3. Double-click `start_windows.bat`. It starts the local companion and opens the dashboard at a local address shown in the console. CloudPilot opens that address in your browser. Keep the console window open while using the app.
 4. Choose a project folder. CloudPilot detects only supported tasks:
    - Node: `npm run build` or `npm run test` when the corresponding script exists in `package.json`.
    - Python: source compilation for build; Python tests only when a `tests` folder, `pyproject.toml`, and an available project `pytest` are found.
