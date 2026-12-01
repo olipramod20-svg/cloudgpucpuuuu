@@ -26,7 +26,7 @@
     <main class="main" id="overview">
       <header class="topbar">
         <div class="crumb">Workspace <span>/</span> Overview</div>
-        <div class="top-actions"><span class="prototype-pill"><i></i> Prototype · cloud runs not connected</span><button class="icon-button" title="Notifications">♧</button></div>
+        <div class="top-actions"><span class="prototype-pill" id="agent-pill"><i></i> Companion offline</span><button class="icon-button" title="Notifications">♧</button></div>
       </header>
 
       <section class="welcome">
@@ -42,6 +42,23 @@
         <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▦</span><span class="metric-label">MEMORY</span></div><div class="metric-value" id="ram-value">Checking…</div><div class="metric-foot" id="ram-note">Approximate browser hint</div><div class="meter"><span id="ram-meter"></span></div></article>
         <article class="metric-card"><div class="metric-top"><span class="metric-icon green">◉</span><span class="metric-label">GRAPHICS</span></div><div class="metric-value" id="gpu-value">Checking…</div><div class="metric-foot" id="gpu-note">WebGPU support varies by browser</div><div class="meter"><span id="gpu-meter"></span></div></article>
         <article class="metric-card"><div class="metric-top"><span class="metric-icon orange">⌁</span><span class="metric-label">POWER</span></div><div class="metric-value" id="power-value">Checking…</div><div class="metric-foot" id="power-note">Battery information may be unavailable</div><div class="meter"><span id="power-meter"></span></div></article>
+      </div>
+
+      <section class="project-panel" id="project-panel">
+        <div class="project-heading"><div><div class="eyebrow">LOCAL-FIRST JOBS</div><h2>Choose a project</h2><p id="agent-message">Start the Windows companion to inspect your device and run reviewed build/test tasks.</p></div><button class="button secondary" id="select-project">Choose folder</button></div>
+        <div class="project-summary" id="project-summary">No project selected</div>
+        <div class="task-actions" id="task-actions"></div>
+        <div class="cloud-status" id="cloud-status">Cloud Actions are available only for a public GitHub project with CloudPilot’s standard free-runner workflow.</div>
+      </section>
+
+      <div class="confirm-overlay hidden" id="confirm-overlay" role="presentation">
+        <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <button class="close-dialog" id="close-confirm" aria-label="Close">×</button>
+          <div class="eyebrow" id="confirm-kicker">REVIEW THIS JOB</div><h2 id="confirm-title">Start job?</h2>
+          <p id="confirm-description"></p><div class="command-preview" id="confirm-command"></div>
+          <label class="approval-check"><input id="approve-check" type="checkbox"><span id="approval-text">I reviewed this task and approve this run.</span></label>
+          <div class="dialog-actions"><button class="button secondary" id="cancel-confirm">Cancel</button><button class="button primary" id="confirm-run" disabled>Approve and start</button></div>
+        </section>
       </div>
 
       <section class="workload-panel">
