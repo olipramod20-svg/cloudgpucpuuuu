@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1020">
   <title>CloudPilot — Free Compute Dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=20261201-dialog-fix">
+  <link rel="stylesheet" href="styles.css?v=20261201-cloudpilot-next">
   <style>#confirm-overlay.hidden{display:none!important}</style>
 </head>
 <body>
@@ -17,6 +17,7 @@
         <a class="nav-item active" href="#overview"><span>◫</span> Overview</a>
         <a class="nav-item" href="#providers"><span>▦</span> Providers <span class="nav-count" id="provider-count">0</span></a>
         <a class="nav-item" href="#activity"><span>◷</span> Activity</a>
+        <a class="nav-item" href="#setup"><span>?</span> Setup guide</a>
       </nav>
       <div class="sidebar-bottom">
         <div class="safety-card"><span class="shield">⬡</span><div><strong>Free only mode</strong><small>Paid compute stays off</small></div><span class="toggle on" aria-label="Free-only mode enabled"><i></i></span></div>
@@ -46,11 +47,17 @@
       </div>
 
       <section class="project-panel" id="project-panel">
-        <div class="project-heading"><div><div class="eyebrow">LOCAL-FIRST JOBS</div><h2>Choose a project</h2><p id="agent-message">Start the Windows companion to inspect your device and run reviewed build/test tasks.</p></div><button class="button secondary" id="select-project">Choose folder</button></div>
+        <div class="project-heading"><div><div class="eyebrow">LOCAL-FIRST JOBS</div><h2>Choose a project</h2><p id="agent-message">Companion offline. For laptop details and jobs, download the app and start start_windows.bat on Windows.</p></div><button class="button secondary" id="select-project">Choose folder</button></div>
         <div class="project-summary" id="project-summary">No project selected</div>
         <div class="route-advice" id="route-advice">Choose a project to get a local-first placement suggestion.</div>
         <div class="task-actions" id="task-actions"></div>
         <div class="cloud-status" id="cloud-status">Cloud Actions are available only for a public GitHub project with CloudPilot’s standard free-runner workflow.</div>
+      </section>
+
+      <section class="setup-panel" id="setup">
+        <div class="setup-heading"><div><div class="eyebrow">WINDOWS SETUP</div><h2>Connect CloudPilot to your laptop</h2><p>GitHub Pages is a view-only preview. Local device checks and jobs need the companion running on your computer.</p></div><a class="button secondary" href="https://github.com/olipramod20-svg/cloudgpucpuuuu/archive/refs/heads/main.zip">Download app ZIP ↗</a></div>
+        <ol class="setup-steps"><li>Download and extract the ZIP folder.</li><li>Install Python 3.10 or later if needed.</li><li>Double-click <code>start_windows.bat</code> and keep its window open.</li><li>Open the local dashboard it launches. The top status should say <strong>Companion connected</strong>.</li></ol>
+        <p class="setup-help">If it still says offline, make sure the companion console is open, read any error shown there, then refresh the local dashboard. The hosted GitHub Pages preview cannot connect to the companion.</p>
       </section>
 
       <div class="confirm-overlay hidden" id="confirm-overlay" role="presentation">
@@ -69,13 +76,19 @@
         <div class="placement-result hidden" id="placement-result" aria-live="polite"></div>
       </section>
 
+      <section class="notebook-panel" id="notebook-guide">
+        <div><div class="eyebrow">MANUAL GPU NOTEBOOKS</div><h2>Open a notebook yourself</h2><p>Kaggle and Colab may offer free notebook sessions, but capacity and limits vary. CloudPilot does not launch notebooks or upload your project.</p></div>
+        <div class="notebook-actions"><a class="button secondary" href="https://www.kaggle.com/code" target="_blank" rel="noopener noreferrer">Open Kaggle ↗</a><a class="button secondary" href="https://colab.research.google.com" target="_blank" rel="noopener noreferrer">Open Colab ↗</a></div>
+        <div class="notebook-safety"><strong>Before you upload anything:</strong> review every file yourself, remove passwords and private data, and share only what you intend. CloudPilot never packages or sends your selected project to these notebook sites.</div>
+      </section>
+
       <section class="section-head providers-heading" id="providers"><div><h2>Free compute providers</h2><p>Verified options and their real limits · last checked Dec 1, 2026</p></div><div class="provider-tools"><label class="search-box"><span>⌕</span><input id="provider-search" type="search" placeholder="Search providers" aria-label="Search providers"></label><div class="filter-group"><button class="filter active" data-filter="all">All <span id="all-count">0</span></button><button class="filter" data-filter="gpu">GPU <span id="gpu-count">0</span></button><button class="filter" data-filter="cpu">CPU <span id="cpu-count">0</span></button></div></div></section>
       <div class="providers-grid" id="providers-grid"></div>
 
-      <section class="activity-section" id="activity"><div class="section-head"><div><h2>Recent activity</h2><p>Placement previews stay on this device</p></div><button class="text-button" id="clear-activity">Clear history</button></div><div class="activity-card" id="activity-list"><div class="empty-state"><span>◷</span><strong>No jobs yet</strong><small>Use the placement preview to see how routing decisions will look.</small></div></div></section>
+      <section class="activity-section" id="activity"><div class="section-head"><div><h2>Activity and job queue</h2><p>See where each job ran, why it was placed there, its limits, and its output</p></div><button class="text-button" id="clear-activity">Clear history</button></div><div class="activity-card" id="activity-list"><div class="empty-state"><span>◷</span><strong>No jobs yet</strong><small>Use the placement preview to see how routing decisions will look.</small></div></div></section>
       <footer>CloudPilot is a prototype. Free tiers can change and availability is never assumed. <a href="docs/PROVIDER_RESEARCH.md">Provider sources and notes</a>.</footer>
     </main>
   </div>
-  <script src="app.js?v=20261201-dialog-fix"></script>
+  <script src="app.js?v=20261201-cloudpilot-next"></script>
 </body>
 </html>

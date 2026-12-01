@@ -179,11 +179,11 @@ def task_catalog(path):
             if task in scripts:
                 cmd = f"npm run {task}"
                 tasks.append({"id": task, "label": task.capitalize(), "command": cmd,
-                              "kind": "node", "npm": npm, "explanation": f"Runs the {task!r} script defined in package.json."})
+                              "kind": "node", "npm": npm, "explanation": f"Runs the {task!r} script defined in package.json. The project script may change generated files."})
     py = python_executable(path)
     if any(path.glob("*.py")) or (path / "pyproject.toml").exists():
         tasks.append({"id": "build", "label": "Compile Python files", "command": "python -m compileall -q .",
-                      "kind": "python-build", "python": py, "explanation": "Compiles Python source without running it."})
+                      "kind": "python-build", "python": py, "explanation": "Checks Python syntax; compileall may create __pycache__ files."})
     if (path / "tests").is_dir() and (path / "pyproject.toml").exists():
         try:
             probe = subprocess.run([py, "-m", "pytest", "--version"], capture_output=True, text=True,
@@ -191,22 +191,46 @@ def task_catalog(path):
                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             if probe.returncode == 0:
                 tasks.append({"id": "test", "label": "Run Python tests", "command": "python -m pytest",
-                              "kind": "python-test", "python": py, "explanation": "Runs tests in the selected project's tests folder."})
+                              "kind": "python-test", "python": py, "explanation": "Runs tests in the selected project's tests folder; test code may change files."})
         except (OSError, subprocess.TimeoutExpired):
             pass
+    if not tasks and (path / "go.mod").is_file() and (path / "go.sum").is_file():
+        go = shutil.which("go")
+        if go:
+            for task in ("build", "test"):
+                label = "Go build" if task == "build" else "Go tests"
+                cmd = f"go {task} -mod=readonly ./..."
+                note = "Uses the checked-in go.mod and go.sum without updating them."
+                if task == "test":
+                    note += " Test code will execute and can change project files."
+                tasks.append({"id": task, "label": label, "command": cmd, "kind": "go",
+                              "go": go, "explanation": note})
     unique = {}
     for task in tasks:
         unique.setdefault(task["id"], task)
     return list(unique.values())
+
+def cloud_task_support(path, task):
+    if task["kind"] == "node":
+        return (path / "package-lock.json").is_file()
+    if task["kind"] == "python-build":
+        return any((path / name).is_file() for name in ("pyproject.toml", "requirements.txt", "agent.py"))
+    if task["kind"] == "python-test":
+        return (path / "tests").is_dir()
+    return False
 
 def project_info():
     path = PROJECT
     if not path or not path.exists():
         return {"selected": False, "message": "Choose a folder to see supported tasks."}
     repo = find_repo(path)
-    return {"selected": True, "path": str(path), "repo": repo,
-            "tasks": [{"id": task["id"], "label": task["label"], "command": task["command"],
-                       "explanation": task["explanation"]} for task in task_catalog(path)]}
+    tasks = []
+    for task in task_catalog(path):
+        supported = cloud_task_support(path, task)
+        tasks.append({"id": task["id"], "label": task["label"], "command": task["command"],
+                      "explanation": task["explanation"], "cloud_supported": supported,
+                      "cloud_note": "" if supported else "This task is local-only in the current CloudPilot workflow."})
+    return {"selected": True, "path": str(path), "repo": repo, "tasks": tasks}
 
 def job_snapshot():
     with LOCK:
@@ -224,6 +248,8 @@ def command_for(task, path):
         return [record["python"], "-m", "compileall", "-q", "."]
     if record["kind"] == "python-test":
         return [record["python"], "-m", "pytest"]
+    if record["kind"] == "go":
+        return [record["go"], task, "-mod=readonly", "./..."]
     return None
 
 def queue_worker():
@@ -338,14 +364,25 @@ def cloud_info():
     except Exception as error:
         return {"available": False, "message": str(error)}
 
-def dispatch_cloud(task, approved):
+def dispatch_cloud(task, approved, reason=None):
     if not approved:
         raise RuntimeError("Cloud dispatch requires your confirmation for this run.")
     if task not in ("build", "test"):
         raise RuntimeError("Only the build and test workflow choices are allowed.")
+    if not PROJECT or not PROJECT.is_dir():
+        raise RuntimeError("Choose a project folder first.")
+    record = next((item for item in task_catalog(PROJECT) if item["id"] == task), None)
+    if not record or not cloud_task_support(PROJECT, record):
+        raise RuntimeError("This task is not supported by the current CloudPilot cloud workflow. Run it locally or use the manual provider links.")
     repo_info, repo = github_project()
     workflow_path = ".github/workflows/cloudpilot.yml"
     branch = repo_info.get("branch") or repo.get("default_branch")
+    with LOCK:
+        duplicate = next((item for item in JOBS if item.get("mode") == "github-actions"
+                          and item.get("repository") == repo["full_name"] and item.get("branch") == branch
+                          and item.get("task") == task and item.get("status") in ("queued", "requested", "in_progress")), None)
+    if duplicate:
+        raise RuntimeError("This same cloud task is already queued or running. Check Activity or GitHub Actions before trying again.")
     ref_query = urllib.parse.urlencode({"ref": branch})
     file = github_request("GET", f"/repos/{repo['full_name']}/contents/{workflow_path}?{ref_query}")
     workflow_text = base64.b64decode(file.get("content", "")).decode("utf-8", "replace")
@@ -355,14 +392,19 @@ def dispatch_cloud(task, approved):
         raise RuntimeError("CloudPilot's reviewed workflow is missing or changed; refusing to dispatch.")
     github_request("POST", f"/repos/{repo['full_name']}/actions/workflows/cloudpilot.yml/dispatches",
                    {"ref": branch, "inputs": {"task": task}})
-    job = {"id": uuid.uuid4().hex[:10], "task": task, "mode": "github-actions", "status": "queued",
-           "project_path": str(PROJECT), "repository": repo["full_name"], "branch": branch,
-           "workflow": "CloudPilot free jobs", "output": "Dispatched to GitHub Actions. Refresh to see workflow status.",
+    reason = reason[:300] if isinstance(reason, str) else "You chose GitHub Actions after reviewing the public workflow."
+    job = {"id": uuid.uuid4().hex[:10], "task": task, "task_label": record["label"],
+           "mode": "github-actions", "status": "queued", "project_path": str(PROJECT),
+           "repository": repo["full_name"], "branch": branch,
+           "workflow": "CloudPilot free jobs",
+           "command": "GitHub Actions workflow: .github/workflows/cloudpilot.yml",
+           "placement_reason": reason,
+           "job_limits": "Public repository only · standard ubuntu-latest runner · 15-minute timeout · checks out the selected pushed branch only; uncommitted local files are not uploaded.",
+           "output": "Dispatched to GitHub Actions. Check Activity or GitHub Actions before retrying if status takes time to appear.",
            "created_at": time.time()}
     with LOCK:
         JOBS.insert(0, job)
     return {k: v for k, v in job.items() if k != "_command"}
-
 class Handler(BaseHTTPRequestHandler):
     server_version = "CloudPilotLocal/1.0"
 
@@ -424,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
                 if payload.get("mode") == "local":
                     self.start_local(payload)
                 elif payload.get("mode") == "github-actions":
-                    job = dispatch_cloud(payload.get("task"), payload.get("approved") is True)
+                    job = dispatch_cloud(payload.get("task"), payload.get("approved") is True, payload.get("reason"))
                     self.send_json({"job": job}, 202)
                 else:
                     self.send_json({"error": "Unknown job mode."}, 400)
@@ -448,10 +490,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "That task is not in the supported task list for this project."}, 400)
             return
         record = next(item for item in task_catalog(PROJECT) if item["id"] == task)
-        job = {"id": uuid.uuid4().hex[:10], "task": task, "mode": "local", "status": "waiting",
-               "project_path": str(PROJECT), "command": record["command"], "output": "",
-               "created_at": time.time()}
+        reason = payload.get("reason") if isinstance(payload.get("reason"), str) else "You chose to run this task on your laptop."
+        reason = reason[:300]
+        job = {"id": uuid.uuid4().hex[:10], "task": task, "task_label": record["label"],
+               "mode": "local", "status": "waiting", "project_path": str(PROJECT),
+               "command": record["command"], "placement_reason": reason,
+               "job_limits": "Runs on this laptop. The approved project task may create or update build/test outputs; CloudPilot does not clean up project files.",
+               "output": "", "created_at": time.time()}
         with LOCK:
+            duplicate = next((item for item in JOBS if item.get("mode") == "local" and item.get("task") == task
+                              and item.get("project_path") == str(PROJECT)
+                              and item.get("status") in ("waiting", "running")), None)
+            if duplicate:
+                self.send_json({"error": "This same task is already waiting or running for the selected project. Check Activity before starting another copy."}, 409)
+                return
             JOBS.insert(0, job)
             QUEUE.append(job["id"])
         self.send_json({"job": {k: v for k, v in job.items() if k != "_command"}}, 202)
