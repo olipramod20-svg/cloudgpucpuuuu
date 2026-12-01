@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 0
 MAX_BODY = 64 * 1024
 PROJECT: Path | None = None
 JOBS: list[dict] = []
@@ -550,10 +550,11 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     PROJECT = ROOT
-    print(f"CloudPilot is starting at http://{HOST}:{PORT}")
-    print("Local-only control server. Keep this window open while using the app.")
     try:
         server = ThreadingHTTPServer((HOST, PORT), Handler)
+        PORT = server.server_address[1]
+        print(f"CloudPilot is starting at http://{HOST}:{PORT}")
+        print("Local-only control server. Keep this window open while using the app.")
         threading.Timer(0.8, lambda: webbrowser.open(f"http://{HOST}:{PORT}/")).start()
         server.serve_forever()
     except KeyboardInterrupt:
