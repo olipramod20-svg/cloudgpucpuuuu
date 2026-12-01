@@ -1,38 +1,45 @@
-# Free compute, routed honestly
+# CloudPilot
 
-A beginner-friendly dashboard for checking local hardware and comparing free CPU/GPU compute options.
+CloudPilot is a Windows-first, local-first helper for choosing where supported build and test jobs should run.
 
-## Current status
+## What works now
 
-This repository started as an empty project. The first version is a browser dashboard prototype:
+- A local companion reads Windows CPU thread count, sampled CPU use, installed/available RAM, battery/power state, and NVIDIA GPU name, use, and free memory when `nvidia-smi` is installed.
+- The browser dashboard shows these details, keeps the provider directory searchable, and recommends local or eligible GitHub Actions based on current CPU and available memory.
+- Choose a project folder, review the exact supported command and path, then approve it before it runs. Local jobs use a single queue and can be stopped. Output and status appear in the dashboard.
+- A narrow GitHub Actions integration can dispatch this repository’s CloudPilot workflow for public repositories only. The workflow uses a standard `ubuntu-latest` runner, a 15-minute timeout, and read-only contents permission. Review and approve each cloud run. GitHub checks out the current repository branch; CloudPilot does not upload a separate local folder.
+- Other cloud options remain research cards/manual links. Free notebook GPUs are not a reliable always-on compute pool, and this app does not provide cloud gaming.
 
-- Detects browser-reported CPU threads, approximate RAM, WebGPU availability/name when exposed, and battery status when supported.
-- Shows a current provider research snapshot with source links, restrictions, and integration fit.
-- Demonstrates placement advice for a sample workload.
+## Start on Windows
 
-It does **not** submit jobs to cloud providers yet. Browser-only apps cannot safely inspect all hardware or run arbitrary native programs. Provider automation needs a local companion app plus provider-specific supported APIs. Notebook providers are not interchangeable with general-purpose cloud VMs.
+1. Install Python 3.10 or later and Git.
+2. Download or clone this repository.
+3. Double-click `start_windows.bat`. It starts the local companion and opens the dashboard at `http://127.0.0.1:8765`. Keep the console window open while using CloudPilot.
+4. Choose a project folder. CloudPilot detects only supported tasks:
+   - Node: `npm run build` or `npm run test` when the corresponding script exists in `package.json`.
+   - Python: source compilation for build; Python tests only when a `tests` folder, `pyproject.toml`, and an available project `pytest` are found.
+5. Select **Review suggested run**. Check the exact command and folder, then approve that run. CloudPilot does not install dependencies automatically for local jobs.
 
-## Run locally
+The local companion has no third-party Python dependencies. It listens only on `127.0.0.1:8765`; device data and local output stay on this computer.
 
-Open `index.html` in a modern browser, or serve this folder with any static web server. No build step or third-party package is needed.
+## Optional GitHub Actions
 
-## Free provider findings (checked 2026-12-01)
+For cloud build/test jobs, the selected project must be a **public GitHub repository** containing `.github/workflows/cloudpilot.yml`. CloudPilot blocks private repositories in free-only mode because it cannot guarantee their included minutes will not run out.
 
-Recommended first integrations:
+Install GitHub CLI and sign in locally with a token restricted to the selected public repository and the minimum permissions needed: Actions read/write and Contents read. CloudPilot reads the credential from GitHub CLI on the local machine; it is never sent to the browser or included in job inputs. The browser shows the repository, branch, workflow, and code checkout before asking for approval. No private files, account creation, billing setup, or paid resource is used by CloudPilot.
 
-1. **Local companion runtime** — run builds, tests, data jobs, or AI locally when the machine has capacity. This is the only realistic always-available compute and works offline.
-2. **GitHub Actions** — good fit for queued builds/tests. Standard runner minutes are free for public repositories; private repositories have plan quotas. It is not interactive GPU or gaming compute.
-3. **Oracle Cloud Always Free** — a general-purpose CPU VM (up to 2 Arm OCPUs and 12 GB RAM) and object/block storage are listed as Always Free, subject to region, account, and idle-resource rules. Manual cloud account setup; not GPU.
-4. **Kaggle, Colab, Paperspace, Lightning AI, Hugging Face ZeroGPU** — useful opt-in GPU choices for supported notebook or model workloads. They have session, quota, capacity, account, privacy, or workload constraints. They cannot be combined into one GPU and are not reliable game-streaming machines.
+The included workflow supports:
+- **Build:** Node projects with a lockfile and build script, or Python projects with source files.
+- **Test:** Node projects with a lockfile and test script, or Python projects with a `tests/` directory.
 
-Other options are recorded in the provider directory, including candidates that are credits/trials or not open to new users. No provider is silently launched or allowed to charge money.
+The workflow may install project dependencies on the GitHub runner for Node/Python tests. Review dependency files and workflow code before approving. CloudPilot does not dispatch user-edited workflows; it checks for the named CloudPilot workflow and standard runner configuration.
 
-## Security and scope
+## Limits
 
-- Cloud execution is off until a later implementation adds provider-specific integrations.
-- Never paste provider tokens into the browser page or commit them to this repository.
-- Do not send private code or files to a provider without showing the transfer and getting the user’s choice.
-- Do not rotate providers to bypass quotas, queues, account rules, or session limits.
-- This prototype does not provide cloud gaming. Free notebook GPUs do not guarantee low-latency streaming or always-on access.
+- Browser and local hardware readings have gaps. NVIDIA GPU details require `nvidia-smi`; AMD/Intel GPU memory and utilization are not detected yet.
+- CPU load is a point-in-time estimate. Local build/test commands are selected from known project metadata, but the project’s own script may execute its code.
+- The GitHub Actions path is limited to public repositories and this workflow. It is not a general GPU cloud integration.
+- No provider rotates around a queue or quota. No free tier is represented as guaranteed or unlimited.
+- Jobs and recent activity are kept in memory and disappear when the companion stops.
 
-See [provider research](docs/PROVIDER_RESEARCH.md) for official sources and fit notes.
+See [provider research](docs/PROVIDER_RESEARCH.md) for official links and limits.
