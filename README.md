@@ -26,7 +26,7 @@ The local companion has no third-party Python dependencies. It listens only on `
 
 For cloud build/test jobs, the selected project must be a **public GitHub repository** containing `.github/workflows/cloudpilot.yml`. CloudPilot blocks private repositories in free-only mode because it cannot guarantee their included minutes will not run out.
 
-Install GitHub CLI and sign in locally with a token restricted to the selected public repository and the minimum permissions needed: Actions read/write and Contents read. CloudPilot reads the credential from GitHub CLI on the local machine; it is never sent to the browser or included in job inputs. The browser shows the repository, branch, workflow, and code checkout before asking for approval. No private files, account creation, billing setup, or paid resource is used by CloudPilot.
+Install GitHub CLI and sign in locally with a token restricted to the selected public repository and the minimum permissions needed: Actions read/write and Contents read. CloudPilot reads the credential from GitHub CLI on the local machine; it is never sent to the browser or included in job inputs. The browser shows the repository, branch, workflow, and code checkout before asking for approval. Only code already pushed to that public branch runs; uncommitted local edits are not uploaded. No private files, account creation, billing setup, or paid resource is used by CloudPilot.
 
 The included workflow supports:
 - **Build:** Node projects with a lockfile and build script, or Python projects with source files.
