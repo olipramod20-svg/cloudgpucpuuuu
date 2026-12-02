@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import ctypes
 import json
+import hashlib
 import os
 import platform
 import re
@@ -33,6 +34,8 @@ PROCESSES: dict[str, subprocess.Popen] = {}
 CPU_PREVIOUS = None
 APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "CloudPilot"
 PLAN_FILE = APP_DATA_DIR / "day-plan.json"
+JOB_APPROVALS_FILE = APP_DATA_DIR / "job-approvals.json"
+JOB_APPROVALS_LOCK = threading.RLock()
 PLAN_LOCK = threading.RLock()
 DAY_PLAN: dict = {}
 PLAN_RUNTIME = {"status": "off", "message": "Automatic plan is off.", "last_cloud_check": 0.0}
@@ -371,10 +374,22 @@ def project_info():
         return {"selected": False, "message": "Choose a project folder to begin. The companion will not use the app folder as your project automatically."}
     repo = find_repo(path)
     tasks = []
+    branch = (repo or {}).get("branch") or ""
+    repository = (repo or {}).get("repo") or ""
     for task in task_catalog(path):
         supported = cloud_task_support(path, task)
+        local_scope = job_approval_scope(path, task, "local")
+        reconcile_job_approval_scope(local_scope)
+        saved = {"local": has_job_approval(local_scope)}
+        if repository:
+            cloud_scope = job_approval_scope(path, task, "github-actions", repository, branch)
+            reconcile_job_approval_scope(cloud_scope)
+            saved["github-actions"] = has_job_approval(cloud_scope)
+        else:
+            forget_job_approvals(path, task["id"], mode="github-actions")
         tasks.append({"id": task["id"], "label": task["label"], "command": task["command"],
                       "explanation": task["explanation"], "cloud_supported": supported,
+                      "saved_approval_modes": saved,
                       "cloud_note": "" if supported else "This task is local-only in the current CloudPilot workflow."})
     return {"selected": True, "path": str(path), "repo": repo, "tasks": tasks}
 
@@ -512,7 +527,7 @@ def cloud_info(project_path=None):
     except Exception as error:
         return {"available": False, "message": str(error)}
 
-def dispatch_cloud(task, approved, reason=None, project_path=None, expected_repo=None, expected_branch=None):
+def dispatch_cloud(task, approved, reason=None, project_path=None, expected_repo=None, expected_branch=None, remember=False, saved_approval=False):
     if not approved:
         raise RuntimeError("Cloud dispatch requires your confirmation for this run.")
     if task not in ("build", "test"):
@@ -545,6 +560,11 @@ def dispatch_cloud(task, approved, reason=None, project_path=None, expected_repo
             and "workflow_dispatch:" in workflow_text and "runs-on: ubuntu-latest" in workflow_text
             and "contents: read" in workflow_text):
         raise RuntimeError("CloudPilot's reviewed workflow is missing or changed; refusing to dispatch.")
+    cloud_scope = job_approval_scope(path, record, "github-actions", repo["full_name"], branch)
+    if saved_approval and not has_job_approval(cloud_scope):
+        raise RuntimeError("The saved approval no longer matches this repository, branch, or workflow. Review it again before running.")
+    if remember:
+        remember_job_approval(job_approval_scope(path, record, "github-actions", repo["full_name"], branch))
     github_request("POST", f"/repos/{repo['full_name']}/actions/workflows/cloudpilot.yml/dispatches",
                    {"ref": branch, "inputs": {"task": task}})
     reason = reason[:300] if isinstance(reason, str) else "You chose GitHub Actions after reviewing the public workflow."
@@ -588,6 +608,91 @@ def plan_approval_scope(project_path, task, provider, repo="", branch=""):
 
 def plan_provider(fallback):
     return "github-actions" if fallback == "github-actions" else "local"
+
+def job_approval_scope(project_path, record, mode, repository="", branch=""):
+    if mode not in ("local", "github-actions"):
+        raise ValueError("Unsupported job approval destination.")
+    cloud = mode == "github-actions"
+    path = Path(project_path).resolve()
+    config_files = {
+        "node": ("package.json", "package-lock.json"),
+        "python-build": ("pyproject.toml", "requirements.txt"),
+        "python-test": ("pyproject.toml", "requirements.txt", "pytest.ini"),
+        "go": ("go.mod", "go.sum"),
+    }.get(record.get("kind"), ())
+    fingerprint = hashlib.sha256()
+    for name in config_files:
+        fingerprint.update(name.encode("utf-8") + b"\\0")
+        try:
+            config_path = path / name
+            stat = config_path.stat()
+            fingerprint.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode("ascii"))
+            if name != "package-lock.json" and name != "go.sum":
+                with config_path.open("rb") as source:
+                    for chunk in iter(lambda: source.read(65536), b""):
+                        fingerprint.update(chunk)
+        except FileNotFoundError:
+            fingerprint.update(b"<missing>")
+        except OSError:
+            fingerprint.update(b"<unreadable>")
+    return [str(path), str(record.get("id") or ""),
+            str(record.get("kind") or ""), str(record.get("command") or ""),
+            fingerprint.hexdigest(), mode, str(repository or "") if cloud else "",
+            str(branch or "") if cloud else "", EXPECTED_WORKFLOW_BLOB_SHA if cloud else ""]
+
+def read_job_approval_scopes(file_path=None):
+    target = Path(file_path or JOB_APPROVALS_FILE)
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        scopes = data.get("scopes") if isinstance(data, dict) and data.get("version") == 1 else []
+        return [scope for scope in scopes if isinstance(scope, list) and len(scope) == 9]
+    except (OSError, json.JSONDecodeError):
+        return []
+
+def has_job_approval(scope, file_path=None):
+    with JOB_APPROVALS_LOCK:
+        return scope in read_job_approval_scopes(file_path)
+
+def remember_job_approval(scope, file_path=None):
+    target = Path(file_path or JOB_APPROVALS_FILE)
+    with JOB_APPROVALS_LOCK:
+        scopes = read_job_approval_scopes(target)
+        if scope not in scopes:
+            scopes.append(scope)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(target.name + ".tmp")
+        temp.write_text(json.dumps({"version": 1, "scopes": scopes}, indent=2), encoding="utf-8")
+        os.replace(temp, target)
+
+def forget_job_approvals(project_path, task_id, file_path=None, mode=None):
+    target = Path(file_path or JOB_APPROVALS_FILE)
+    project = str(Path(project_path).resolve())
+    with JOB_APPROVALS_LOCK:
+        scopes = read_job_approval_scopes(target)
+        kept = [scope for scope in scopes if not (scope[0] == project and scope[1] == str(task_id)
+                                              and (mode is None or scope[5] == mode))]
+        if kept != scopes:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_name(target.name + ".tmp")
+            temp.write_text(json.dumps({"version": 1, "scopes": kept}, indent=2), encoding="utf-8")
+            os.replace(temp, target)
+        return len(scopes) - len(kept)
+
+def reconcile_job_approval_scope(scope, file_path=None):
+    """Revoke an old approval for the same task and destination when its scope changed."""
+    target = Path(file_path or JOB_APPROVALS_FILE)
+    with JOB_APPROVALS_LOCK:
+        scopes = read_job_approval_scopes(target)
+        kept = [saved for saved in scopes
+                if not (saved[0] == scope[0] and saved[1] == scope[1]
+                        and saved[5] == scope[5] and saved != scope)]
+        if kept != scopes:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_name(target.name + ".tmp")
+            temp.write_text(json.dumps({"version": 1, "scopes": kept}, indent=2), encoding="utf-8")
+            os.replace(temp, target)
+        return len(scopes) - len(kept)
+
 
 def priority_rank(priority):
     return {"high": 0, "normal": 1, "low": 2}.get(priority, 1)
@@ -825,6 +930,8 @@ def run_day_plan_tick(now=None, status=None):
             if duplicate:
                 update_plan_attempt(day, "already_running", "This task is already queued or running. The plan will not start a duplicate.", duplicate["id"])
                 return
+            if payload.get("remember") is True:
+                remember_job_approval(job_approval_scope(PROJECT, record, "local"))
             JOBS.insert(0, job)
             queue_local_job(job["id"])
         update_plan_attempt(day, "running", "Started the approved local task. Check Activity for output.", job["id"])
@@ -941,11 +1048,18 @@ class Handler(BaseHTTPRequestHandler):
                     PROJECT = selected
                     PROJECT_CHOSEN = True
                 self.send_json(project_info())
+            elif route == "/api/job-approvals/forget":
+                task_id = payload.get("task")
+                if not PROJECT_CHOSEN or not PROJECT or not any(item["id"] == task_id for item in task_catalog(PROJECT)):
+                    self.send_json({"error": "Choose a current supported task first."}, 400)
+                    return
+                forget_job_approvals(PROJECT, task_id)
+                self.send_json(project_info())
             elif route == "/api/jobs":
                 if payload.get("mode") == "local":
                     self.start_local(payload)
                 elif payload.get("mode") == "github-actions":
-                    job = dispatch_cloud(payload.get("task"), payload.get("approved") is True, payload.get("reason"))
+                    job = dispatch_cloud(payload.get("task"), payload.get("approved") is True, payload.get("reason"), remember=payload.get("remember") is True, saved_approval=payload.get("saved_approval") is True)
                     self.send_json({"job": job}, 202)
                 else:
                     self.send_json({"error": "Unknown job mode."}, 400)
@@ -969,6 +1083,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "That task is not in the supported task list for this project."}, 400)
             return
         record = next(item for item in task_catalog(PROJECT) if item["id"] == task)
+        if payload.get("saved_approval") is True and not has_job_approval(
+                job_approval_scope(PROJECT, record, "local")):
+            self.send_json({"error": "The saved approval no longer matches this project task. Review it again before running."}, 403)
+            return
         reason = payload.get("reason") if isinstance(payload.get("reason"), str) else "You chose to run this task on your laptop."
         reason = reason[:300]
         job = {"id": uuid.uuid4().hex[:10], "task": task, "task_label": record["label"],

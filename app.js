@@ -119,9 +119,11 @@ function renderProject(data){
  data.tasks.forEach(task=>{
   const wrap=document.createElement("div");wrap.className="task-row";
   const details=document.createElement("div");details.innerHTML="<strong>"+esc(task.label)+"</strong><small>"+esc(task.command)+" · "+esc(task.explanation)+"</small>";
-  const suggested=document.createElement("button");suggested.className="button primary";suggested.textContent="Review suggested run";suggested.onclick=()=>openJobReview(recommendedMode(),task);wrap.append(details,suggested);
-  const local=document.createElement("button");local.className="button secondary";local.textContent="Review local";local.onclick=()=>openJobReview("local",task);wrap.append(local);
-  if(data.repo?.repo&&cloudInfo?.available&&task.cloud_supported){const cloud=document.createElement("button");cloud.className="button secondary";cloud.textContent="Review cloud";cloud.onclick=()=>openJobReview("github-actions",task);wrap.append(cloud)}
+  const suggestedMode=recommendedMode();
+  const suggested=document.createElement("button");suggested.className="button primary";suggested.textContent=task.saved_approval_modes?.[suggestedMode]?"Run saved task":"Review suggested run";suggested.onclick=()=>openJobReview(suggestedMode,task);wrap.append(details,suggested);
+  const local=document.createElement("button");local.className="button secondary";local.textContent=task.saved_approval_modes?.local?"Run saved locally":"Review local";local.onclick=()=>openJobReview("local",task);wrap.append(local);
+  if(data.repo?.repo&&cloudInfo?.available&&task.cloud_supported){const cloud=document.createElement("button");cloud.className="button secondary";cloud.textContent=task.saved_approval_modes?.["github-actions"]?"Run saved cloud task":"Review cloud";cloud.onclick=()=>openJobReview("github-actions",task);wrap.append(cloud)}
+  if(Object.values(task.saved_approval_modes||{}).some(Boolean)){const forget=document.createElement("button");forget.className="button secondary";forget.textContent="Forget saved approval";forget.onclick=()=>forgetTaskApproval(task.id);wrap.append(forget)}
   else if(data.repo?.repo&&cloudInfo?.available&&!task.cloud_supported){const note=document.createElement("small");note.className="cloud-task-note";note.textContent=task.cloud_note||"This task is local-only in the current cloud workflow.";wrap.append(note)}
   actions.append(wrap)
  });
@@ -223,28 +225,46 @@ function placementReason(mode){
 function openJobReview(mode,task){
  if(!agentOnline||!selectedProject?.selected||!task?.id){$("agent-message").textContent=location.hostname.endsWith("github.io")?"This GitHub Pages preview is view-only. Download the repository ZIP and start start_windows.bat on Windows to use local jobs.":"Choose a project after the local companion connects.";return}
  if(mode==="github-actions"&&(!cloudInfo?.available||!task.cloud_supported)){$("agent-message").textContent=task.cloud_note||cloudInfo?.message||"This task is not supported by the current cloud workflow.";return}
- const reason=placementReason(mode);pendingJob={mode,task,reason};
- $("approve-check").checked=false;$("confirm-run").disabled=true;$("confirm-run").textContent="Approve and start";
+ const reason=placementReason(mode);
+ if(task.saved_approval_modes?.[mode]){startSavedTask(mode,task,reason);return}
+ pendingJob={mode,task,reason};
+ $("approve-check").checked=false;$("remember-job").checked=false;$("confirm-run").disabled=true;$("confirm-run").textContent="Approve and start";
  $("confirm-kicker").textContent=mode==="local"?"LOCAL DEVICE · REVIEW FIRST":"GITHUB ACTIONS · PUBLIC REPOSITORY";
  $("confirm-title").textContent=mode==="local"?"Run "+task.label+" locally?":"Send "+task.label+" to GitHub Actions?";
  if(mode==="local"){
   $("confirm-description").textContent="Why here: "+reason+" This approved project task may execute project code and create or update generated files. CloudPilot will not automatically retry it.";
   $("confirm-command").textContent=task.command+"\nFolder: "+selectedProject.path+"\nLimits: Runs on this laptop; project scripts may modify project files.";
-  $("approval-text").textContent="I reviewed this command and folder and approve this run on my laptop."
+  $("approval-text").textContent="I reviewed this command and folder and approve this run on my laptop.";
+  $("remember-job-text").textContent="Remember approval for this exact project, task, and laptop. Clicking Run will start it without asking again.";
  }else{
   $("confirm-description").textContent="Why here: "+reason+" This sends a dispatch request to GitHub. Only code already pushed to the selected public branch runs; uncommitted local edits are not uploaded.";
   $("confirm-command").textContent="Repository: "+cloudInfo.repo+"\nBranch: "+cloudInfo.branch+"\nWorkflow: .github/workflows/cloudpilot.yml\nTask: "+task.id+"\nRunner: ubuntu-latest · contents: read · 15-minute timeout";
-  $("approval-text").textContent="I approve sending this public repository's pushed code to GitHub Actions for this run."
+  $("approval-text").textContent="I approve sending this public repository's pushed code to GitHub Actions for this run.";
+  $("remember-job-text").textContent="Remember approval for this exact task, public repository, branch, and checked workflow. Clicking Run will start it without asking again.";
  }
  $("confirm-overlay").classList.remove("hidden")
 }
 function closeReview(){$("confirm-overlay").classList.add("hidden");pendingJob=null}
+async function startSavedTask(mode,task,reason){
+ $("agent-message").textContent="Starting "+task.label+" with the saved approval for this exact project and destination…";
+ try{
+  await api("/api/jobs",{method:"POST",body:JSON.stringify({mode,task:task.id,reason,approved:true,saved_approval:true})});
+  activity.unshift({title:"Started "+task.label,message:"Used your saved approval for this exact task and destination.",when:new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})});
+  await Promise.all([refreshJobs(),refreshProject()])
+ }catch(e){$("agent-message").textContent=e.message;await refreshProject()}
+}
+async function forgetTaskApproval(task){
+ try{
+  const data=await api("/api/job-approvals/forget",{method:"POST",body:JSON.stringify({task})});
+  renderProject(data);$("agent-message").textContent="Saved approval forgotten. CloudPilot will ask before this task runs again."
+ }catch(e){$("agent-message").textContent=e.message}
+}
 async function confirmJob(){
  if(!pendingJob||!$("approve-check").checked)return;
  const btn=$("confirm-run");btn.disabled=true;btn.textContent="Starting…";
  try{
-  await api("/api/jobs",{method:"POST",body:JSON.stringify({mode:pendingJob.mode,task:pendingJob.task.id,reason:pendingJob.reason,approved:true})});
-  closeReview();await refreshJobs()
+  await api("/api/jobs",{method:"POST",body:JSON.stringify({mode:pendingJob.mode,task:pendingJob.task.id,reason:pendingJob.reason,approved:true,remember:$("remember-job").checked})});
+  closeReview();await Promise.all([refreshJobs(),refreshProject()])
  }catch(e){$("confirm-description").textContent=e.message;btn.disabled=false}
  finally{btn.textContent="Approve and start"}
 }
