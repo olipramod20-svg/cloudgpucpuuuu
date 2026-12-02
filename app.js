@@ -240,7 +240,7 @@ $("refresh-hardware").addEventListener("click",()=>{if(agentOnline)api("/api/sta
 $("check-placement").addEventListener("click",preview);
 $("clear-activity").textContent="Clear previews";$("clear-activity").addEventListener("click",()=>{activity=[];renderActivity()});
 $("save-day-plan").addEventListener("click",saveDayPlan);
-$("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);\n$("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);
+$("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);
 $("plan-fallback").addEventListener("change",updatePlanCloudOption);
 $("plan-task").addEventListener("change",updatePlanCloudOption);
 $("select-project").addEventListener("click",pickProject);
