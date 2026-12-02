@@ -5,7 +5,7 @@ CloudPilot is a Windows-first, local-first job helper. Its optional Automatic Da
 ## What works
 
 - The GitHub Pages site is a view-only preview. It cannot read device details or start jobs on your laptop.
-- The Windows companion reports CPU threads and sampled load, RAM, battery/power, free space on the selected project drive, and NVIDIA GPU name/load/free memory when nvidia-smi is installed. NVIDIA GPU temperature is shown when reported. CPU temperature and non-NVIDIA GPU sensors are currently unavailable.
+- The Windows companion reports CPU threads and sampled load, RAM, battery/power, free space on the selected project drive, and display-adapter names from Windows. If NVIDIA nvidia-smi is installed, it also reports NVIDIA load, free memory, and temperature when available. Other vendors’ live GPU memory, load, temperature, and compute-runtime status are unavailable. CPU temperature is unavailable.
 - Supported local tasks:
   - Node: npm build or test scripts detected in package.json.
   - Python: source compilation; tests when pyproject.toml, tests/, and pytest are present.
@@ -36,13 +36,13 @@ Make sure you opened the local dashboard from start_windows.bat, not GitHub Page
 - GitHub Actions is CPU build/test only. It is available only when the GitHub CLI credential, public repository, selected branch, checked workflow, and task are eligible. CloudPilot does not treat it as a GPU provider or a general remote computer.
 - The Day Plan now shows a GPU time outlook. Kaggle guidance says up to 30 GPU hours/week; CloudPilot labels its ~4 h 17 min/day even-share math as an estimate, not guaranteed daily time. Actual Kaggle quota remains visible only in your Kaggle account.
 - If the official Hugging Face hf CLI is already installed and signed in, CloudPilot can read your ZeroGPU remaining GPU seconds and reset time. A fine-grained Hugging Face token needs the provider’s billing-usage read permission. CloudPilot does not receive or store your token; this check does not start a job or use GPU time.
-- Automatic GPU jobs and notebook submission are still unavailable. Kaggle’s current CLI path cannot safely stop an active run or expose exact account quota; ZeroGPU supports hosted Gradio Space requests, not arbitrary project code; Colab’s free capacity and limits are variable. Games remain local because no verified free cloud gaming path is integrated.
+- Automatic GPU jobs and notebook submission are still unavailable. Kaggle’s official MCP docs now describe notebook submit, status, logs, outputs, and cancellation tools, but the documented submit response does not provide the session ID required by cancellation and no official free-quota query is documented; ZeroGPU supports hosted Gradio Space requests, not arbitrary project code; Colab’s free capacity and limits are variable. Games remain local because no verified free cloud gaming path is integrated.
 
 ## GPU quota outlook
 
 The Day Plan compares published provider limits instead of treating them as guaranteed hours each day. Kaggle’s up to 30 GPU hours/week averages to about 4 h 17 min/day only if spread evenly; the real weekly balance and queue must be checked in Kaggle. For Hugging Face ZeroGPU, the local app can query the signed-in official CLI for exact remaining quota and reset time. If the hf command is not installed and signed in, CloudPilot shows that quota as unknown. The check uses hf spaces zero-gpu quota --format json, runs locally, and does not upload your project or start a GPU job. A fine-grained HF token needs billing-usage read permission.
 
-CloudPilot does not yet automatically dispatch GPU work. Build/test tasks are not interchangeable with notebook jobs. Kaggle requires an upload and has no reliable supported stop through the current CLI; ZeroGPU supports compatible hosted Gradio Space requests only; Colab’s free GPU availability is not guaranteed and its managed free runtime restricts unattended use. The GPU outlook is planning information, not a promise of capacity.
+CloudPilot does not yet automatically dispatch GPU work. Build/test tasks are not interchangeable with notebook jobs. Kaggle requires notebook code/files to be submitted. Its official MCP now provides status and cancellation tools, but the documented submit response does not expose the session ID required by cancellation, and no official account-quota query is documented; ZeroGPU supports compatible hosted Gradio Space requests only; Colab’s free GPU availability is not guaranteed and its managed free runtime restricts unattended use. The GPU outlook is planning information, not a promise of capacity.
 
 ## Provider research and privacy
 

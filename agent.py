@@ -38,6 +38,7 @@ DAY_PLAN: dict = {}
 PLAN_RUNTIME = {"status": "off", "message": "Automatic plan is off.", "last_cloud_check": 0.0}
 GPU_CAPACITY_LOCK = threading.Lock()
 GPU_CAPACITY_CACHE = {"checked_at": 0.0, "data": None}
+GPU_DEVICE_CACHE = {"checked_at": 0.0, "names": []}
 GITHUB_API = "https://api.github.com"
 EXPECTED_WORKFLOW_BLOB_SHA = "c005dd998e10dd27cbf935d7e57754bd55fb9855"
 
@@ -102,17 +103,73 @@ def cpu_percent():
         return None, "not available"
     return round(max(0, min(100, 100 * (total - idle_delta) / total))), "sampled over refresh interval"
 
+def parse_windows_gpu_names(output):
+    """Parse names returned by PowerShell's Win32_VideoController query."""
+    try:
+        value = json.loads(output)
+    except (TypeError, json.JSONDecodeError):
+        value = output
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    names = []
+    for item in value:
+        if isinstance(item, str):
+            name = item.strip()
+        elif isinstance(item, dict):
+            name = str(item.get("Name") or "").strip()
+        else:
+            name = ""
+        if name and name not in names:
+            names.append(name)
+    return names
+
+def windows_gpu_names():
+    """Get Windows display adapter names; this does not report live GPU load or VRAM."""
+    if os.name != "nt":
+        return []
+    now = time.time()
+    cached = GPU_DEVICE_CACHE
+    if now - cached.get("checked_at", 0) < 300:
+        return list(cached.get("names") or [])
+    executable = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not executable:
+        names = []
+    else:
+        command = ("$ErrorActionPreference='SilentlyContinue'; "
+                   "Get-CimInstance -ClassName Win32_VideoController | "
+                   "Select-Object -ExpandProperty Name | ConvertTo-Json -Compress")
+        try:
+            result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-Command", command],
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                    timeout=5, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
+            names = parse_windows_gpu_names(result.stdout) if result.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired):
+            names = []
+    GPU_DEVICE_CACHE.update({"checked_at": now, "names": names})
+    return list(names)
+
 def gpu_info():
     exe = shutil.which("nvidia-smi")
     if not exe:
-        return {"available": False, "note": "NVIDIA GPU details unavailable (nvidia-smi not found); other GPU types are not yet detected."}
+        names = windows_gpu_names()
+        if names:
+            return {"available": True, "devices": [{"name": name} for name in names],
+                    "note": "Windows detected the display adapter name. GPU memory, load, temperature, and compute runtime are unavailable without a supported vendor tool."}
+        return {"available": False, "devices": [],
+                "note": "No supported GPU details are available. Windows adapter detection or NVIDIA nvidia-smi may be unavailable."}
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
         result = subprocess.run([exe, "--query-gpu=name,memory.total,memory.free,utilization.gpu,temperature.gpu",
                                  "--format=csv,noheader,nounits"], capture_output=True, text=True,
                                 timeout=3, creationflags=flags, check=False)
         if result.returncode != 0 or not result.stdout.strip():
-            return {"available": False, "note": "nvidia-smi could not read a GPU."}
+            names = windows_gpu_names()
+            if names:
+                return {"available": True, "devices": [{"name": name} for name in names],
+                        "note": "Windows detected the display adapter name, but nvidia-smi could not report live NVIDIA details."}
+            return {"available": False, "devices": [], "note": "nvidia-smi could not read a GPU."}
         devices = []
         for row in result.stdout.strip().splitlines():
             parts = [item.strip() for item in row.split(",")]
@@ -123,9 +180,13 @@ def gpu_info():
                     device["temperature_c"] = int(parts[4])
                 devices.append(device)
         return {"available": bool(devices), "devices": devices,
-                "note": "NVIDIA details from nvidia-smi; other vendors may not be shown."}
+                "note": "NVIDIA details from nvidia-smi; other vendors may not be shown. nvidia-smi is the detected NVIDIA telemetry tool, not proof that a particular AI runtime is installed."}
     except (OSError, subprocess.TimeoutExpired, ValueError):
-        return {"available": False, "note": "GPU probe timed out or returned an unsupported response."}
+        names = windows_gpu_names()
+        if names:
+            return {"available": True, "devices": [{"name": name} for name in names],
+                    "note": "Windows detected the display adapter name, but NVIDIA telemetry timed out or was unsupported."}
+        return {"available": False, "devices": [], "note": "GPU probe timed out or returned an unsupported response."}
 
 def parse_hf_zero_gpu_quota(output):
     """Parse the official `hf spaces zero-gpu quota --format json` output."""
