@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1020">
   <title>CloudPilot — Free Compute Dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=20261201-day-plan">
+  <link rel="stylesheet" href="styles.css?v=20261202-gpu-outlook">
   <style>#confirm-overlay.hidden{display:none!important}</style>
 </head>
 <body>
@@ -81,6 +81,16 @@
           <div class="plan-actions"><label class="plan-enable"><input id="plan-enabled" type="checkbox"> Enable this automatic plan</label><button class="button primary" id="save-day-plan">Save plan</button></div>
         </fieldset>
         <p class="plan-storage-note">Your plan and project path are stored in a local settings file on this computer. No token or credential is saved with the plan. The computer cannot wake itself for a scheduled run.</p>
+        <section class="gpu-capacity-panel" aria-labelledby="gpu-capacity-title">
+          <div class="gpu-capacity-heading"><div><div class="eyebrow">FREE GPU TIME OUTLOOK</div><h3 id="gpu-capacity-title">Plan with real provider limits</h3><p>These are published allowance estimates, not reserved capacity. Automatic GPU execution is off: the available free options do not yet provide one safe, verified path for these build/test tasks.</p></div><button class="button secondary" id="refresh-gpu-capacity">Check account quota</button></div>
+          <div id="gpu-capacity-cards" class="gpu-capacity-grid">
+            <article class="gpu-capacity-card"><div><strong>Kaggle Notebooks</strong><span class="gpu-capacity-status">Manual / variable</span></div><p>Up to 30 GPU hours per week in official guidance (about 4 h 17 min/day only as an even-share estimate). Quota and queue vary; check the actual balance in Kaggle.</p></article>
+            <article class="gpu-capacity-card"><div><strong>Hugging Face ZeroGPU</strong><span class="gpu-capacity-status">Up to 5 min / 24 h</span></div><p>Free accounts have a small daily allowance for compatible hosted Gradio Spaces only. Sign in with the official CLI to view your exact remaining quota here.</p></article>
+            <article class="gpu-capacity-card"><div><strong>Google Colab</strong><span class="gpu-capacity-status">Manual / variable</span></div><p>Free GPU time is not guaranteed and no fixed daily amount is published. Notebook sessions can last up to 12 hours depending on availability and usage.</p></article>
+          </div>
+          <p class="gpu-capacity-foot" id="gpu-capacity-checked">Account quota needs the Windows companion; GitHub Pages cannot check your provider accounts.</p>
+          <p class="gpu-capacity-foot" id="gpu-capacity-note">No provider is treated as an available automatic GPU runner. CloudPilot will not upload a project or start a paid resource.</p>
+        </section>
       </section>
 
       <section class="setup-panel" id="setup">
@@ -111,13 +121,13 @@
         <div class="notebook-safety"><strong>Before you upload anything:</strong> review every file yourself, remove passwords and private data, and share only what you intend. CloudPilot never packages or sends your selected project to these notebook sites.</div>
       </section>
 
-      <section class="section-head providers-heading" id="providers"><div><h2>Free compute providers</h2><p>Verified options and their real limits · last checked Dec 1, 2026</p></div><div class="provider-tools"><label class="search-box"><span>⌕</span><input id="provider-search" type="search" placeholder="Search providers" aria-label="Search providers"></label><div class="filter-group"><button class="filter active" data-filter="all">All <span id="all-count">0</span></button><button class="filter" data-filter="gpu">GPU <span id="gpu-count">0</span></button><button class="filter" data-filter="cpu">CPU <span id="cpu-count">0</span></button></div></div></section>
+      <section class="section-head providers-heading" id="providers"><div><h2>Free compute providers</h2><p>Verified options and their real limits · provider facts checked Dec 1, 2026; GPU quotas rechecked Dec 2, 2026</p></div><div class="provider-tools"><label class="search-box"><span>⌕</span><input id="provider-search" type="search" placeholder="Search providers" aria-label="Search providers"></label><div class="filter-group"><button class="filter active" data-filter="all">All <span id="all-count">0</span></button><button class="filter" data-filter="gpu">GPU <span id="gpu-count">0</span></button><button class="filter" data-filter="cpu">CPU <span id="cpu-count">0</span></button></div></div></section>
       <div class="providers-grid" id="providers-grid"></div>
 
       <section class="activity-section" id="activity"><div class="section-head"><div><h2>Activity and job queue</h2><p>See where each job ran, why it was placed there, its limits, and its output</p></div><button class="text-button" id="clear-activity">Clear history</button></div><div class="activity-card" id="activity-list"><div class="empty-state"><span>◷</span><strong>No jobs yet</strong><small>Use the placement preview to see how routing decisions will look.</small></div></div></section>
       <footer>CloudPilot is a prototype. Free tiers can change and availability is never assumed. <a href="docs/PROVIDER_RESEARCH.md">Provider sources and notes</a>.</footer>
     </main>
   </div>
-  <script src="app.js?v=20261201-day-plan"></script>
+  <script src="app.js?v=20261202-gpu-outlook"></script>
 </body>
 </html>

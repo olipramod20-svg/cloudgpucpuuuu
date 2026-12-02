@@ -1,7 +1,7 @@
 const providers=[
- {name:"Kaggle Notebooks",initials:"Ka",type:"GPU · Notebook sessions",kind:["gpu","cpu"],status:"Free with limits",badge:"badge-limited",hardware:"2× NVIDIA T4 (16 GB each) or CPU notebook; up to 12 hours/session and 20 GB saved output.",fit:"Notebook workflow; GPU quota and availability can vary. No general-purpose always-on GPU API.",url:"https://www.kaggle.com/docs/notebooks",action:"Open Kaggle"},
+ {name:"Kaggle Notebooks",initials:"Ka",type:"GPU · Notebook sessions",kind:["gpu","cpu"],status:"Free with limits",badge:"badge-limited",hardware:"Up to 30 GPU hours/week in official GPU tips; quota can float with demand. GPU sessions up to 9 hours; notebooks have a 12-hour execution cap and 20 GB saved output.",fit:"Notebook-only. Official CLI can submit, monitor, read logs and download outputs, but has no reliable stop command; actual remaining GPU quota is shown in Kaggle account.",url:"https://www.kaggle.com/docs/notebooks",action:"Open Kaggle"},
  {name:"Google Colab",initials:"Co",type:"GPU · Interactive notebooks",kind:["gpu","cpu"],status:"Free with limits",badge:"badge-limited",hardware:"Free CPU/GPU/TPU notebooks. GPU model and usage limits vary; free sessions can run up to 12 hours.",fit:"Manual notebook use; no guaranteed capacity or supported general job dispatch API.",url:"https://research.google.com/colaboratory/faq.html",action:"Open Colab"},
- {name:"Hugging Face ZeroGPU",initials:"HF",type:"GPU · Hosted Spaces",kind:["gpu"],status:"5 min/day",badge:"badge-limited",hardware:"Free account: 5 minutes of shared ZeroGPU GPU time; current docs name an RTX Pro 6000 Blackwell slice (48 GB), with quota resetting 24 hours after first use.",fit:"Only compatible hosted Gradio Spaces/API jobs; queue and shared capacity vary. Not arbitrary code or a general VM.",url:"https://huggingface.co/docs/hub/spaces-zerogpu",action:"View ZeroGPU docs"},
+ {name:"Hugging Face ZeroGPU",initials:"HF",type:"GPU · Hosted Spaces",kind:["gpu"],status:"5 min/day",badge:"badge-limited",hardware:"Free account: 5 GPU minutes per rolling 24 hours. Shared large allocation is half an RTX Pro 6000 Blackwell (48 GB); xlarge uses twice the quota.",fit:"Quota can be read via the official hf CLI/API. Only compatible hosted Gradio Spaces, not arbitrary project code or training. Queue varies; an active call cannot be stopped by CloudPilot.",url:"https://huggingface.co/docs/hub/spaces-zerogpu",action:"View ZeroGPU docs"},
  {name:"Paperspace Gradient",initials:"Pa",type:"CPU + GPU · Notebooks",kind:["gpu","cpu"],status:"Free plan · capacity limits",badge:"badge-limited",hardware:"Free CPU C4 and GPU M4000 notebook options; up to 6 hours, one free notebook at a time; free machines are public.",fit:"Notebook-only free machines. Public-workspace constraint means do not send private code/data.",url:"https://docs.digitalocean.com/products/paperspace/pricing/",action:"Open Paperspace"},
  {name:"Lightning AI",initials:"Li",type:"CPU + GPU · Studios",kind:["gpu","cpu"],status:"Free studio + starter credits",badge:"badge-limited",hardware:"One free CPU Studio, 4-hour restarts. New accounts may receive starter GPU credits; some advertised credits require phone verification/card.",fit:"SDK/SSH-supported studios, but starter GPU access is limited and excess use can become billable. Keep excluded from auto-run until spend controls are verified.",url:"https://studio.lightning.ai/pricing/",action:"View pricing"},
  {name:"SageMaker Studio Lab",initials:"SL",type:"CPU + GPU · Jupyter",kind:["gpu","cpu"],status:"Existing users only",badge:"badge-closed",hardware:"GPU up to 4 hours per session and 4 hours per 24 hours; CPU up to 8 hours per 24 hours; 15 GB storage.",fit:"AWS says it is no longer open to new customers. Legacy accounts only; JupyterLab, not a new user integration.",url:"https://docs.aws.amazon.com/sagemaker/latest/dg/studio-lab-availability-change.html",action:"Check AWS status"},
@@ -12,8 +12,8 @@ const providers=[
 ];
 const $=id=>document.getElementById(id);
 let device={cores:navigator.hardwareConcurrency||null,ram:navigator.deviceMemory||null,gpu:false,gpuName:"Not exposed",battery:null,webgpu:false,cpuUsage:null,gpuUsage:null,ramUsed:null,ramAvailable:null,diskAvailable:null,gpuTemperature:null};
-let dayPlanData=null,planFormLoaded=false;
-let activity=[],agentOnline=false,selectedProject=null,cloudInfo=null,serverJobs=[],pendingJob=null,pollTimer=null,activeFilter="all",providerQuery="";
+let dayPlanData=null,planFormLoaded=false,gpuCapacityData=null;
+let activity=[],agentOnline=false,selectedProject=null,cloudInfo=null,serverJobs=[],pendingJob=null,pollTimer=null,gpuCapacityTimer=null,activeFilter="all",providerQuery="";
 function meter(id,value){$(id).style.width=Math.max(8,Math.min(100,Number(value)||0))+"%"}
 function esc(value){return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))}
 async function api(path,options={}){const response=await fetch(path,{...options,cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||data.message||"The local companion request failed.");return data}
@@ -60,6 +60,32 @@ function renderProviders(filter=activeFilter){activeFilter=filter;const query=pr
 function updateCounts(){$("provider-count").textContent=providers.length;$("all-count").textContent=providers.length;$("gpu-count").textContent=providers.filter(p=>p.kind.includes("gpu")).length;$("cpu-count").textContent=providers.filter(p=>p.kind.includes("cpu")).length}
 function recommendedMode(){const overloaded=(device.cpuUsage!==null&&device.cpuUsage>=80)||(device.ramAvailable!==null&&device.ramAvailable<1.5);return overloaded&&cloudInfo?.available?"github-actions":"local"}
 function renderRouteAdvice(){const el=$("route-advice");if(!el)return;if(!selectedProject?.selected){el.textContent="Choose a project to get a local-first placement suggestion.";return}const overloaded=(device.cpuUsage!==null&&device.cpuUsage>=80)||(device.ramAvailable!==null&&device.ramAvailable<1.5);if(overloaded&&cloudInfo?.available){el.innerHTML="<strong>Suggestion: GitHub Actions</strong> · Local CPU or free RAM is tight. Review the job and approve sending this public repository to its standard runner.";return}if(overloaded&&!cloudInfo?.available){el.innerHTML="<strong>Suggestion: wait or run locally</strong> · The laptop looks busy and no eligible free cloud workflow is available.";return}if(device.cpuUsage===null){el.innerHTML="<strong>Suggestion: local</strong> · Device load is not available yet; the app will use your laptop unless you choose a cloud job.";return}el.innerHTML="<strong>Suggestion: local</strong> · The laptop has available CPU and memory. Review the command before it runs."}
+function renderGpuCapacity(data){
+ gpuCapacityData=data||null;
+ const cards=$("gpu-capacity-cards");
+ const rows=data?.providers||[];
+ cards.innerHTML=rows.map(p=>{
+  let detail=p.message||"Provider information unavailable.";
+  if(p.id==="huggingface"&&p.status==="connected"){
+   const rem=Math.max(0,Number(p.remaining_seconds)||0);
+   detail="Your account currently has "+Math.floor(rem/60)+" min "+(rem%60)+" sec left of "+Math.floor((Number(p.base_seconds)||300)/60)+" min. "+
+    (p.resets_at?"Quota reset: "+p.resets_at+".":"Quota reset time is not reported yet.")+" "+p.message;
+  }
+  if(p.id==="kaggle")detail="Published maximum: up to 30 GPU h/week (about 4 h 17 min/day only if evenly spread). This is a planning average, not a guaranteed daily amount. Session cap: up to 9 GPU h; quota may float. Check your Kaggle account for actual remaining time. "+(p.reset||"")+" "+p.message;
+  if(p.id==="colab")detail="GPU time remaining: unknown; Google varies free GPU availability and does not guarantee a fixed daily quota. Session maximum: up to 12 h, subject to activity and capacity. "+p.message;
+  return '<article class="gpu-capacity-card"><div><strong>'+esc(p.name)+'</strong><span class="gpu-capacity-status">'+esc(p.status==="connected"?"Account quota connected":p.status==="needs_setup"?"Setup needed":p.status==="not_configured"?"CLI not connected":p.status==="error"?"Check unavailable":"Manual / variable")+'</span></div><p>'+esc(detail)+'</p></article>';
+ }).join("");
+ $("gpu-capacity-checked").textContent=data?.checked_at?"Account quota checked "+new Date(data.checked_at).toLocaleString():"Live account quota is unavailable on this hosted preview.";
+ $("gpu-capacity-note").textContent=data?.execution?.reason||"Start the local companion to check an account quota.";
+}
+async function refreshGpuCapacity(){
+ try{renderGpuCapacity(await api("/api/gpu-capacity?refresh=1"))}
+ catch(e){$("gpu-capacity-checked").textContent="Live quota checks need the local Windows companion. Hosted preview cannot read your provider account.";if(!gpuCapacityData)renderGpuCapacity({providers:[
+  {id:"kaggle",name:"Kaggle Notebooks",status:"manual",message:"Published GPU quota can be up to 30 hours per week, but actual balance and queue are variable."},
+  {id:"huggingface",name:"Hugging Face ZeroGPU",status:"manual",message:"Free account offers up to 5 GPU minutes per rolling 24 hours; account balance needs the official CLI."},
+  {id:"colab",name:"Google Colab",status:"manual",message:"Free GPU allowance and availability vary; there is no guaranteed daily amount."}
+ ],execution:{reason:"This version does not automatically submit GPU workloads."}})}
+}
 function currentPlanTask(){return selectedProject?.tasks?.find(task=>task.id===$("plan-task").value)}
 function updatePlanCloudOption(){
  const option=[...$("plan-fallback").options].find(item=>item.value==="github-actions");
@@ -143,11 +169,11 @@ async function refreshJobs(){try{const data=await api("/api/jobs");serverJobs=da
 async function connectAgent(){
  try{
   const status=await api("/api/status");paintAgentStatus(true,"Local companion connected · device checks stay on this laptop.");applyAgentStatus(status);
-  await refreshProject();await refreshCloud();await refreshJobs();await refreshDayPlan(true);
+  await refreshProject();await refreshCloud();await refreshJobs();await refreshDayPlan(true);await refreshGpuCapacity();
   if(!pollTimer)pollTimer=setInterval(async()=>{
    try{applyAgentStatus(await api("/api/status"));await refreshJobs();await refreshDayPlan(false);if(selectedProject?.repo?.repo)await refreshCloud()}
    catch(e){paintAgentStatus(false,"Companion disconnected. Restart start_windows.bat to reconnect.")}
-  },5000)
+  },5000);if(!gpuCapacityTimer)gpuCapacityTimer=setInterval(()=>{if(agentOnline)refreshGpuCapacity()},300000)
  }catch(e){paintAgentStatus(false,"Start start_windows.bat on Windows, then refresh the local dashboard. Browser-only hints remain available.");await detectBrowserDevice()}
 }
 async function pickProject(){try{const data=await api("/api/select-project",{method:"POST",body:"{}"});if(data.selected){renderProject(data);await refreshCloud()}}catch(e){$("agent-message").textContent=e.message}}
@@ -214,6 +240,7 @@ $("refresh-hardware").addEventListener("click",()=>{if(agentOnline)api("/api/sta
 $("check-placement").addEventListener("click",preview);
 $("clear-activity").textContent="Clear previews";$("clear-activity").addEventListener("click",()=>{activity=[];renderActivity()});
 $("save-day-plan").addEventListener("click",saveDayPlan);
+$("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);\n$("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);
 $("plan-fallback").addEventListener("change",updatePlanCloudOption);
 $("plan-task").addEventListener("change",updatePlanCloudOption);
 $("select-project").addEventListener("click",pickProject);

@@ -36,6 +36,8 @@ PLAN_FILE = APP_DATA_DIR / "day-plan.json"
 PLAN_LOCK = threading.RLock()
 DAY_PLAN: dict = {}
 PLAN_RUNTIME = {"status": "off", "message": "Automatic plan is off.", "last_cloud_check": 0.0}
+GPU_CAPACITY_LOCK = threading.Lock()
+GPU_CAPACITY_CACHE = {"checked_at": 0.0, "data": None}
 GITHUB_API = "https://api.github.com"
 EXPECTED_WORKFLOW_BLOB_SHA = "c005dd998e10dd27cbf935d7e57754bd55fb9855"
 
@@ -124,6 +126,70 @@ def gpu_info():
                 "note": "NVIDIA details from nvidia-smi; other vendors may not be shown."}
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {"available": False, "note": "GPU probe timed out or returned an unsupported response."}
+
+def parse_hf_zero_gpu_quota(output):
+    """Parse the official `hf spaces zero-gpu quota --format json` output."""
+    try:
+        start, end = output.find("{"), output.rfind("}")
+        if start < 0 or end < start:
+            return None
+        payload = json.loads(output[start:end + 1])
+        remaining = float(payload.get("remaining"))
+        base = float(payload.get("base"))
+        if remaining < 0 or base <= 0:
+            return None
+        reset = payload.get("resets_at")
+        return {"remaining_seconds": int(remaining), "base_seconds": int(base),
+                "resets_at": str(reset) if reset else None}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+def published_gpu_capacity(hf):
+    return [
+        {"id": "kaggle", "name": "Kaggle Notebooks", "status": "manual",
+         "published_weekly_gpu_hours": 30, "average_daily_gpu_hours": round(30 / 7, 2),
+         "session_gpu_hours": 9, "remaining_gpu_hours": None,
+         "reset": "Weekly, Saturday 00:00 UTC per official GPU tips; availability and floating quota can vary.",
+         "message": "Planning estimate only: up to 30 GPU hours/week is not a guaranteed daily allowance. Check actual quota and queue in your Kaggle account. No automatic CloudPilot dispatch."},
+        {"id": "huggingface", "name": "Hugging Face ZeroGPU", "status": hf["status"],
+         "published_daily_gpu_minutes": 5, "remaining_seconds": hf.get("remaining_seconds"),
+         "base_seconds": hf.get("base_seconds", 300), "resets_at": hf.get("resets_at"),
+         "message": hf["label"] + " Free-account allowance is 5 GPU minutes per rolling 24 hours; only compatible hosted Gradio Spaces can use it, not arbitrary project code."},
+        {"id": "colab", "name": "Google Colab", "status": "manual",
+         "remaining_gpu_hours": None, "session_max_hours": 12,
+         "reset": "No fixed free GPU quota or daily reset is guaranteed; capacity and limits vary.",
+         "message": "Manual notebook only. No supported free-tier general job-dispatch API."}
+    ]
+
+def gpu_capacity_snapshot(force=False):
+    now = time.time()
+    with GPU_CAPACITY_LOCK:
+        cached = GPU_CAPACITY_CACHE.get("data")
+        if cached and not force and now - GPU_CAPACITY_CACHE.get("checked_at", 0) < 300:
+            return cached
+    hf = {"status": "not_configured", "label": "Sign in with the official Hugging Face CLI to read your account quota.",
+          "remaining_seconds": None, "base_seconds": 300, "resets_at": None}
+    executable = shutil.which("hf")
+    if executable:
+        try:
+            result = subprocess.run([executable, "spaces", "zero-gpu", "quota", "--format", "json"],
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False,
+                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            quota = parse_hf_zero_gpu_quota(result.stdout) if result.returncode == 0 else None
+            if quota:
+                hf = {"status": "connected", "label": "Live remaining quota from your signed-in Hugging Face account.",
+                      **quota}
+            else:
+                hf = {"status": "needs_setup", "label": "The hf CLI is installed, but the quota could not be read. Sign in and grant the required quota-read permission if you want this check."}
+        except (OSError, subprocess.TimeoutExpired):
+            hf = {"status": "error", "label": "The Hugging Face quota check timed out or could not start."}
+    result = {"checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+              "providers": published_gpu_capacity(hf),
+              "execution": {"automatic_gpu_jobs": False,
+                            "reason": "No currently verified provider supports CloudPilot's general project jobs with reliable quota checks, safe file controls, and remote stop for an active run."}}
+    with GPU_CAPACITY_LOCK:
+        GPU_CAPACITY_CACHE.update({"checked_at": now, "data": result})
+    return result
 
 def device_status(project_path=None):
     ram = windows_memory()
@@ -703,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"jobs": job_snapshot()})
         elif route.path == "/api/day-plan":
             self.send_json(plan_snapshot())
+        elif route.path == "/api/gpu-capacity":
+            self.send_json(gpu_capacity_snapshot(force=urllib.parse.parse_qs(route.query).get("refresh") == ["1"]))
         elif route.path == "/api/github":
             self.send_json(cloud_info())
         elif route.path.startswith("/api/github/runs/"):

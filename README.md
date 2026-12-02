@@ -34,8 +34,15 @@ Make sure you opened the local dashboard from start_windows.bat, not GitHub Page
 - CloudPilot does not wake the laptop. If Windows sleeps or the companion closes during the selected window, no job starts.
 - The app records a maximum of one automatic attempt per selected day. After an unclear GitHub request, it will not silently submit another one that day; check GitHub Actions first.
 - GitHub Actions is CPU build/test only. It is available only when the GitHub CLI credential, public repository, selected branch, checked workflow, and task are eligible. CloudPilot does not treat it as a GPU provider or a general remote computer.
-- The app currently does not read provider GPU quotas or reset times. Provider cards remain research/manual links, not a shared quota pool.
-- Automatic GPU jobs, notebook submission, and cloud gaming are not available in this release. Free notebook allocation and queues are not guaranteed.
+- The Day Plan now shows a GPU time outlook. Kaggle guidance says up to 30 GPU hours/week; CloudPilot labels its ~4 h 17 min/day even-share math as an estimate, not guaranteed daily time. Actual Kaggle quota remains visible only in your Kaggle account.
+- If the official Hugging Face hf CLI is already installed and signed in, CloudPilot can read your ZeroGPU remaining GPU seconds and reset time. A fine-grained Hugging Face token needs the provider’s billing-usage read permission. CloudPilot does not receive or store your token; this check does not start a job or use GPU time.
+- Automatic GPU jobs and notebook submission are still unavailable. Kaggle’s current CLI path cannot safely stop an active run or expose exact account quota; ZeroGPU supports hosted Gradio Space requests, not arbitrary project code; Colab’s free capacity and limits are variable. Games remain local because no verified free cloud gaming path is integrated.
+
+## GPU quota outlook
+
+The Day Plan compares published provider limits instead of treating them as guaranteed hours each day. Kaggle’s up to 30 GPU hours/week averages to about 4 h 17 min/day only if spread evenly; the real weekly balance and queue must be checked in Kaggle. For Hugging Face ZeroGPU, the local app can query the signed-in official CLI for exact remaining quota and reset time. If the hf command is not installed and signed in, CloudPilot shows that quota as unknown. The check uses hf spaces zero-gpu quota --format json, runs locally, and does not upload your project or start a GPU job. A fine-grained HF token needs billing-usage read permission.
+
+CloudPilot does not yet automatically dispatch GPU work. Build/test tasks are not interchangeable with notebook jobs. Kaggle requires an upload and has no reliable supported stop through the current CLI; ZeroGPU supports compatible hosted Gradio Space requests only; Colab’s free GPU availability is not guaranteed and its managed free runtime restricts unattended use. The GPU outlook is planning information, not a promise of capacity.
 
 ## Provider research and privacy
 
