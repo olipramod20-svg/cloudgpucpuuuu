@@ -12,7 +12,7 @@ const providers=[
 ];
 const $=id=>document.getElementById(id);
 let device={cores:navigator.hardwareConcurrency||null,ram:navigator.deviceMemory||null,gpu:false,gpuName:"Not exposed",battery:null,webgpu:false,cpuUsage:null,gpuUsage:null,ramUsed:null,ramAvailable:null,diskAvailable:null,gpuTemperature:null};
-let dayPlanData=null,planFormLoaded=false,gpuCapacityData=null;
+let dayPlanData=null,planFormLoaded=false,gpuCapacityData=null,planApprovalScope=null,planCloudApprovalScope=null;
 let activity=[],agentOnline=false,selectedProject=null,cloudInfo=null,serverJobs=[],pendingJob=null,pollTimer=null,gpuCapacityTimer=null,activeFilter="all",providerQuery="";
 function meter(id,value){$(id).style.width=Math.max(8,Math.min(100,Number(value)||0))+"%"}
 function esc(value){return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))}
@@ -91,10 +91,12 @@ function updatePlanCloudOption(){
  const option=[...$("plan-fallback").options].find(item=>item.value==="github-actions");
  const task=currentPlanTask();const available=!!(cloudInfo?.available&&task?.cloud_supported);
  option.disabled=!available;
- if(!available&&$("plan-fallback").value==="github-actions")$("plan-fallback").value="wait";
  $("plan-cloud-consent-wrap").classList.toggle("hidden",$("plan-fallback").value!=="github-actions");
  const cloudConsent=$("plan-cloud-approval-text");if(cloudConsent)cloudConsent.textContent="If local limits are exceeded, I approve this task on "+(cloudInfo?.repo||"the eligible public repository")+" branch "+(cloudInfo?.branch||"the selected branch")+" through the checked GitHub Actions workflow. Only already-pushed code is used; no uncommitted laptop files are uploaded.";
  $("day-plan-form").disabled=!agentOnline||!selectedProject?.selected;
+ checkPlanApprovalScope();
+ const activeTask=currentPlanTask(),cmd=activeTask?.command||"the selected supported command";$("plan-auto-approval-text").textContent="I approve “"+(activeTask?.label||"the selected task")+"” ("+cmd+") in "+(selectedProject?.path||"the selected project")+" on the chosen days and times without asking me each time. It may change writable project files.";
+ renderWeeklyPlan();
 }
 function populatePlanTasks(tasks){
  const select=$("plan-task"),previous=select.value,saved=dayPlanData?.plan?.task;
@@ -106,7 +108,7 @@ function populatePlanTasks(tasks){
  updatePlanCloudOption()
 }
 function renderProject(data){
- selectedProject=data;
+ const priorPath=selectedProject?.path||"";selectedProject=data;if(priorPath&&priorPath!==data.path)invalidatePlanApprovals();
  if(!data.selected){$("project-summary").textContent=data.message||"Choose a folder to see supported tasks.";$("task-actions").replaceChildren();populatePlanTasks([]);renderRouteAdvice();return}
  const repo=data.repo?.repo?data.repo.repo+" · "+(data.repo.branch||"current branch"):"Local folder · no GitHub origin";
  $("project-summary").innerHTML="<strong>"+esc(data.path)+"</strong><span>"+esc(repo)+"</span>";
@@ -129,14 +131,43 @@ async function refreshCloud(){
  try{cloudInfo=await api("/api/github");$("cloud-status").textContent=cloudInfo.available?cloudInfo.message+" Cloud runs use the checked CloudPilot workflow.":cloudInfo.message||"Cloud dispatch is unavailable.";if(selectedProject)renderProject(selectedProject);updatePlanCloudOption()}
  catch(e){cloudInfo={available:false,message:e.message};$("cloud-status").textContent=e.message;renderRouteAdvice();updatePlanCloudOption()}
 }
+function currentPlanApprovalScope(){
+ const project=selectedProject?.path||"",task=$("plan-task").value||"",fallback=$("plan-fallback").value;
+ const provider=fallback==="github-actions"?"github-actions":"local";
+ return [project,task,provider,provider==="github-actions"?(cloudInfo?.repo||""):"",provider==="github-actions"?(cloudInfo?.branch||""):""];
+}
+function sameApprovalScope(a,b){return Array.isArray(a)&&Array.isArray(b)&&JSON.stringify(a)===JSON.stringify(b)}
+function invalidatePlanApprovals(){
+ planApprovalScope=null;planCloudApprovalScope=null;
+ $("plan-auto-approve").checked=false;$("plan-cloud-approve").checked=false;
+}
+function checkPlanApprovalScope(){
+ const scope=currentPlanApprovalScope();
+ if($("plan-auto-approve").checked&&!sameApprovalScope(planApprovalScope,scope))invalidatePlanApprovals();
+ if($("plan-cloud-approve").checked&&!sameApprovalScope(planCloudApprovalScope,scope)){$("plan-cloud-approve").checked=false;planCloudApprovalScope=null}
+}
 function renderPlanStatus(data){
  const runtime=data?.runtime||{},plan=data?.plan||{};
  $("day-plan-state").textContent=plan.enabled?"Plan on":"Plan off";
  $("day-plan-state").classList.toggle("is-on",!!plan.enabled);
  const next=runtime.next_run?" Next planned start: "+new Date(runtime.next_run).toLocaleString()+".":"";
- const differentProject=plan.project_path&&selectedProject?.selected&&plan.project_path!==selectedProject.path?" Saved plan project: "+plan.project_path+". Saving now will replace it with the selected project.":"";
+ const differentProject=plan.project_path&&selectedProject?.selected&&plan.project_path!==selectedProject.path?" Saved plan project: "+plan.project_path+". Saving now will replace it with the selected project and require fresh approval.":"";
  $("day-plan-status").textContent=(runtime.message||"No plan saved.")+next+differentProject;
- $("day-plan-form").disabled=!agentOnline||!selectedProject?.selected
+ $("day-plan-form").disabled=!agentOnline||!selectedProject?.selected;
+ renderWeeklyPlan()
+}
+function renderWeeklyPlan(){
+ const box=$("plan-week-view");if(!box)return;
+ const days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+ const selectedDays=[...document.querySelectorAll(".plan-day:checked")].map(x=>Number(x.value));
+ const task=currentPlanTask(),enabled=$("plan-enabled").checked,windowText=$("plan-start").value+"–"+$("plan-end").value;
+ const fallback=$("plan-fallback").value,location=fallback==="github-actions"?"Laptop first · approved GitHub Actions CPU fallback":fallback==="skip"?"This laptop · skip when limits are not met":"This laptop · wait while the window is open";
+ const checks="CPU below "+$("plan-max-cpu").value+"% · at least "+$("plan-min-ram").value+" GB RAM and "+$("plan-min-disk").value+" GB disk"+($("plan-require-ac").checked?" · plugged in":"");
+ const estimate=$("plan-estimated-minutes").value||"30",priority=$("plan-priority").value;
+ box.innerHTML=days.map((day,index)=>{
+  const active=selectedDays.includes(index),state=!enabled?"Plan off":active?"Scheduled":"Off";
+  return '<article class="plan-week-card'+(active&&enabled?' is-scheduled':'')+'"><div class="plan-week-day"><strong>'+day+'</strong><span>'+state+'</span></div><div class="plan-week-detail"><strong>'+esc(active?(task?.label||"Choose a supported task"):"No job planned")+'</strong><small>'+esc(active?windowText+" local time · "+location:"No automatic run")+'</small></div>'+(active?'<div class="plan-week-limits"><small>'+esc(checks)+'</small><small>Estimate '+esc(estimate)+' min · '+esc(priority)+' priority</small></div>':"")+'</article>'
+ }).join("");
 }
 function loadPlanForm(plan){
  if(!plan)return;
@@ -144,22 +175,28 @@ function loadPlanForm(plan){
  $("plan-task").value=plan.task||$("plan-task").value;
  $("plan-start").value=plan.start_time||"18:00";$("plan-end").value=plan.end_time||"22:00";
  $("plan-max-cpu").value=plan.max_cpu_pct??75;$("plan-min-ram").value=plan.min_ram_gb??1.5;
- $("plan-min-disk").value=plan.min_disk_gb??1;$("plan-require-ac").checked=plan.require_ac!==false;
+ $("plan-min-disk").value=plan.min_disk_gb??1;$("plan-estimated-minutes").value=plan.estimated_minutes??30;
+ $("plan-priority").value=plan.priority||"normal";$("plan-require-ac").checked=plan.require_ac!==false;
  $("plan-fallback").value=plan.fallback||"wait";
  document.querySelectorAll(".plan-day").forEach(input=>{input.checked=(plan.days||[0,1,2,3,4,5,6]).includes(Number(input.value))});
- $("plan-auto-approve").checked=!!plan.auto_approved;$("plan-cloud-approve").checked=!!plan.cloud_approved;
- updatePlanCloudOption()
+ updatePlanCloudOption();
+ const scope=currentPlanApprovalScope();
+ planApprovalScope=plan.approval_scope||null;planCloudApprovalScope=plan.cloud_approval_scope||null;
+ $("plan-auto-approve").checked=!!plan.auto_approved&&sameApprovalScope(planApprovalScope,scope);
+ $("plan-cloud-approve").checked=!!plan.cloud_approved&&sameApprovalScope(planCloudApprovalScope,scope);
+ renderWeeklyPlan()
 }
 async function refreshDayPlan(applyForm=false){
  try{
   dayPlanData=await api("/api/day-plan");
   if(applyForm&&!planFormLoaded){loadPlanForm(dayPlanData.plan);planFormLoaded=true}
   renderPlanStatus(dayPlanData)
- }catch(e){$("day-plan-status").textContent=agentOnline?"Could not read the saved day plan: "+e.message:"Start the local companion to create or run a day plan."}
+ }catch(e){$("day-plan-status").textContent=agentOnline?"Could not read the saved day plan: "+e.message:"Start the local companion to create or run a day plan.";renderWeeklyPlan()}
 }
 async function saveDayPlan(){
  const days=[...document.querySelectorAll(".plan-day:checked")].map(input=>Number(input.value));
- const payload={enabled:$("plan-enabled").checked,approved:$("plan-auto-approve").checked,cloud_approved:$("plan-cloud-approve").checked,task:$("plan-task").value,days,start_time:$("plan-start").value,end_time:$("plan-end").value,max_cpu_pct:Number($("plan-max-cpu").value),min_ram_gb:Number($("plan-min-ram").value),min_disk_gb:Number($("plan-min-disk").value),require_ac:$("plan-require-ac").checked,fallback:$("plan-fallback").value};
+ checkPlanApprovalScope();
+ const payload={enabled:$("plan-enabled").checked,approved:$("plan-auto-approve").checked,approval_scope:$("plan-auto-approve").checked?planApprovalScope:null,cloud_approved:$("plan-cloud-approve").checked,cloud_approval_scope:$("plan-cloud-approve").checked?planCloudApprovalScope:null,task:$("plan-task").value,days,start_time:$("plan-start").value,end_time:$("plan-end").value,max_cpu_pct:Number($("plan-max-cpu").value),min_ram_gb:Number($("plan-min-ram").value),min_disk_gb:Number($("plan-min-disk").value),estimated_minutes:Number($("plan-estimated-minutes").value),priority:$("plan-priority").value,require_ac:$("plan-require-ac").checked,fallback:$("plan-fallback").value};
  const button=$("save-day-plan");button.disabled=true;button.textContent="Saving…";
  try{dayPlanData=await api("/api/day-plan",{method:"POST",body:JSON.stringify(payload)});planFormLoaded=false;loadPlanForm(dayPlanData.plan);planFormLoaded=true;renderPlanStatus(dayPlanData)}
  catch(e){$("day-plan-status").textContent=e.message}
@@ -241,8 +278,12 @@ $("check-placement").addEventListener("click",preview);
 $("clear-activity").textContent="Clear previews";$("clear-activity").addEventListener("click",()=>{activity=[];renderActivity()});
 $("save-day-plan").addEventListener("click",saveDayPlan);
 $("refresh-gpu-capacity").addEventListener("click",refreshGpuCapacity);
-$("plan-fallback").addEventListener("change",updatePlanCloudOption);
-$("plan-task").addEventListener("change",updatePlanCloudOption);
+$("plan-fallback").addEventListener("change",()=>{invalidatePlanApprovals();updatePlanCloudOption()});
+$("plan-task").addEventListener("change",()=>{invalidatePlanApprovals();updatePlanCloudOption()});
+$("plan-auto-approve").addEventListener("change",()=>{planApprovalScope=$("plan-auto-approve").checked?currentPlanApprovalScope():null});
+$("plan-cloud-approve").addEventListener("change",()=>{planCloudApprovalScope=$("plan-cloud-approve").checked?currentPlanApprovalScope():null});
+["plan-start","plan-end","plan-max-cpu","plan-min-ram","plan-min-disk","plan-estimated-minutes","plan-priority","plan-require-ac","plan-enabled"].forEach(id=>$(id).addEventListener("input",renderWeeklyPlan));
+document.querySelectorAll(".plan-day").forEach(input=>input.addEventListener("change",renderWeeklyPlan));
 $("select-project").addEventListener("click",pickProject);
 $("approve-check").addEventListener("change",()=>{$("confirm-run").disabled=!$("approve-check").checked});
 $("confirm-run").addEventListener("click",confirmJob);

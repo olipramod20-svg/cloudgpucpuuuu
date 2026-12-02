@@ -11,8 +11,8 @@ CloudPilot is a Windows-first, local-first job helper. Its optional Automatic Da
   - Python: source compilation; tests when pyproject.toml, tests/, and pytest are present.
   - Go: build/test only when Go, go.mod, and go.sum are present. Go remains local-only.
 - Each manual job shows the command, folder, placement, reason, limits, status, and output. It requires approval before it starts. Local jobs share one queue and can be stopped.
-- The Automatic Day Plan stays off until you select a project and task, choose days/time and resource checks, and approve the exact recurring task. It can run at most once per selected day, only while the companion is open and the computer is awake. It checks current CPU load, available RAM, disk space, and optional plugged-in power before starting.
-- The day plan is a start-condition check, not a hard CPU/RAM/GPU throttle. A build or test may use more resources once started. Tasks may create or update project files. CloudPilot never cleans those files or automatically retries a task.
+- The Automatic Day Plan stays off until you select a project and task, choose days/time and resource checks, and approve the exact recurring task. If the task, project, or provider changes, approval is cleared and must be given again. It can run at most once per selected day, only while the companion is open and the computer is awake. It checks current CPU load, available RAM, disk space, and optional plugged-in power before starting.
+- The day plan previews each weekday in local time and shows the task, destination, start checks, estimated minutes, and queue priority. Runtime is an estimate, not a timeout. Priority only reorders waiting local jobs and never interrupts work; GitHub Actions does not honor it. CPU/RAM/disk values are start checks, not hard limits. Tasks may create or update writable project files. CloudPilot never cleans those files or automatically retries a task.
 - If you separately approve the exact public repository, branch, task, and workflow as a day-plan fallback, CloudPilot may dispatch the checked GitHub Actions workflow when local limits are exceeded. The workflow uses a standard ubuntu-latest runner, read-only contents permission, and a 15-minute timeout. It checks out code already pushed to the approved public branch; it does not upload this laptop’s uncommitted files.
 - The first version schedules supported CPU build/test tasks only. It does not automatically run GPU/AI jobs. Kaggle and Colab remain manual notebook links, and CloudPilot does not package or upload files to them.
 
@@ -22,9 +22,9 @@ CloudPilot is a Windows-first, local-first job helper. Its optional Automatic Da
 2. Install Python 3.10 or later if needed: https://www.python.org/downloads/windows/
 3. Double-click start_windows.bat and keep its command window open.
 4. Use the local dashboard it opens. Choose a project folder and confirm the status says Companion connected.
-5. To create a day plan, choose one detected task, select days and a local-time window, set the CPU/RAM/disk and power checks, check the one-time approval, then save the plan.
+5. To create a day plan, choose one detected task, select days and a local-time window, set the CPU/RAM/disk and power checks, choose whether a busy laptop should wait, skip, or use an approved eligible GitHub Actions CPU workflow, then check the approval boxes and save. The weekly preview shows what CloudPilot will try.
 
-### If the companion is offline
+### Optional: open CloudPilot when you sign in\n\nAfter confirming `start_windows.bat` works, press Windows + R, enter `shell:startup`, and press Enter. Create a shortcut to `start_windows.bat` in that Startup folder. CloudPilot will open at your next sign-in; keep its console window open and the laptop awake for scheduled jobs. To disable this, remove the CloudPilot shortcut from the Startup folder. This is optional and manual: CloudPilot does not create a Windows startup task or change startup settings.\n\n### If the companion is offline
 
 Make sure you opened the local dashboard from start_windows.bat, not GitHub Pages. Keep the command window open. Read any startup error there, install Python 3.10+ if requested, restart the batch file, then refresh the local dashboard.
 

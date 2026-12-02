@@ -502,7 +502,16 @@ def dispatch_cloud(task, approved, reason=None, project_path=None, expected_repo
 def load_day_plan():
     try:
         data = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) and data.get("version") == 1 else {}
+        if not isinstance(data, dict) or data.get("version") not in (1, 2):
+            return {}
+        if data.get("version") == 1:
+            # Old approvals did not bind consent to the task/project/provider. Require
+            # the owner to review and approve the migrated plan again.
+            data.update({"version": 2, "enabled": False, "auto_approved": False,
+                         "cloud_approved": False, "approval_scope": None,
+                         "cloud_approval_scope": None, "priority": "normal",
+                         "estimated_minutes": 30, "fallback": "wait"})
+        return data
     except (OSError, json.JSONDecodeError):
         return {}
 
@@ -511,6 +520,33 @@ def write_day_plan(plan):
     temp = PLAN_FILE.with_name("day-plan.tmp")
     temp.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     os.replace(temp, PLAN_FILE)
+
+def plan_approval_scope(project_path, task, provider, repo="", branch=""):
+    return [str(Path(project_path).resolve()), str(task or ""), str(provider or "local"),
+            str(repo or ""), str(branch or "")]
+
+def plan_provider(fallback):
+    return "github-actions" if fallback == "github-actions" else "local"
+
+def priority_rank(priority):
+    return {"high": 0, "normal": 1, "low": 2}.get(priority, 1)
+
+def priority_insertion_index(priority, waiting_priorities):
+    rank = priority_rank(priority)
+    for index, queued_priority in enumerate(waiting_priorities):
+        if rank < priority_rank(queued_priority):
+            return index
+    return len(waiting_priorities)
+
+def queue_local_job(job_id):
+    job = next((item for item in JOBS if item.get("id") == job_id), None)
+    if not job:
+        return
+    waiting = [next((item for item in JOBS if item.get("id") == queued_id), {})
+               for queued_id in QUEUE]
+    index = priority_insertion_index(job.get("priority", "normal"),
+                                     [item.get("priority", "normal") for item in waiting])
+    QUEUE.insert(index, job_id)
 
 def valid_hhmm(value):
     return isinstance(value, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value) is not None
@@ -567,11 +603,14 @@ def plan_snapshot():
     if plan.get("last_attempt_date") == datetime.now().astimezone().date().isoformat():
         job = next((item for item in job_snapshot() if item.get("id") == plan.get("last_job_id")), None)
         if job:
-            runtime["message"] = "Today’s scheduled run is "+str(job.get("status", "in progress"))+". Check Activity for details."
+            runtime["message"] = "Today’s scheduled run is " + str(job.get("status", "in progress")) + ". Check Activity for details."
             runtime["status"] = job.get("status", "running")
         elif plan.get("last_error"):
             runtime["message"] = "The automatic cloud request had an unclear result. Check GitHub Actions before retrying; no automatic retry will run today."
             runtime["status"] = "needs_attention"
+        elif plan.get("last_attempt_status") in ("skipped", "missed"):
+            runtime["message"] = plan.get("last_attempt_message") or "Today's automatic run was skipped."
+            runtime["status"] = plan.get("last_attempt_status")
         else:
             runtime["message"] = "A scheduled run was already attempted today. No automatic duplicate will start; check Activity or GitHub Actions."
             runtime["status"] = "already_attempted"
@@ -584,6 +623,7 @@ def plan_snapshot():
 def save_day_plan(payload):
     if not PROJECT_CHOSEN or not PROJECT or not PROJECT.is_dir():
         raise RuntimeError("Choose a project folder before saving a day plan.")
+    project_path = str(PROJECT.resolve())
     task_id = payload.get("task")
     record = next((item for item in task_catalog(PROJECT) if item["id"] == task_id), None)
     if not record:
@@ -596,53 +636,76 @@ def save_day_plan(payload):
         max_cpu = int(payload.get("max_cpu_pct", 75))
         min_ram = float(payload.get("min_ram_gb", 1.5))
         min_disk = float(payload.get("min_disk_gb", 1.0))
+        estimated_minutes = int(payload.get("estimated_minutes", 30))
     except (TypeError, ValueError):
-        raise RuntimeError("Enter valid resource limits and at least one day.")
+        raise RuntimeError("Enter valid resource limits, a runtime estimate, and at least one day.")
     if not days or any(day < 0 or day > 6 for day in days):
         raise RuntimeError("Select at least one valid day of the week.")
     if not 10 <= max_cpu <= 95 or not 0.5 <= min_ram <= 256 or not 0.5 <= min_disk <= 1024:
         raise RuntimeError("Resource limits are outside the supported range.")
-    enabled = payload.get("enabled") is True
-    if enabled and payload.get("approved") is not True:
-        raise RuntimeError("Enable the plan only after checking the one-time automatic-run approval.")
+    if not 1 <= estimated_minutes <= 1440:
+        raise RuntimeError("Enter a runtime estimate from 1 to 1,440 minutes.")
+    priority = payload.get("priority", "normal")
+    if priority not in ("low", "normal", "high"):
+        raise RuntimeError("Choose low, normal, or high priority.")
     fallback = payload.get("fallback", "wait")
-    if fallback not in ("wait", "github-actions"):
-        raise RuntimeError("Choose either wait or the supported GitHub Actions fallback.")
+    if fallback not in ("wait", "skip", "github-actions"):
+        raise RuntimeError("Choose wait, skip, or the supported GitHub Actions fallback.")
+    enabled = payload.get("enabled") is True
     cloud = None
     if enabled and fallback == "github-actions":
-        if payload.get("cloud_approved") is not True:
-            raise RuntimeError("Approve the exact public repository workflow before enabling automatic cloud fallback.")
         if not cloud_task_support(PROJECT, record):
             raise RuntimeError("This task is not supported by the current GitHub Actions workflow.")
         cloud = cloud_info(PROJECT)
         if not cloud.get("available"):
             raise RuntimeError(cloud.get("message", "GitHub Actions is not available for this project."))
+    scope = plan_approval_scope(project_path, task_id,
+                                plan_provider(fallback),
+                                cloud.get("repo") if cloud else "",
+                                cloud.get("branch") if cloud else "")
+    if enabled and payload.get("approved") is not True:
+        raise RuntimeError("Enable the plan only after checking the one-time automatic-run approval.")
+    if enabled and payload.get("approval_scope") != scope:
+        raise RuntimeError("The task, project, or provider changed. Review the task again and check its approval box before saving.")
+    cloud_scope = scope if fallback == "github-actions" else None
+    if enabled and fallback == "github-actions":
+        if payload.get("cloud_approved") is not True:
+            raise RuntimeError("Approve the exact public repository workflow before enabling automatic cloud fallback.")
+        if payload.get("cloud_approval_scope") != cloud_scope:
+            raise RuntimeError("The cloud destination changed. Review and approve this exact repository and branch again.")
     with PLAN_LOCK:
         previous = dict(DAY_PLAN)
-        plan = {"version": 1, "enabled": enabled, "project_path": str(PROJECT.resolve()),
+        plan = {"version": 2, "enabled": enabled, "project_path": project_path,
                 "task": task_id, "task_label": record["label"], "command": record["command"],
                 "days": days, "start_time": start_time, "end_time": end_time,
                 "max_cpu_pct": max_cpu, "min_ram_gb": min_ram, "min_disk_gb": min_disk,
+                "estimated_minutes": estimated_minutes, "priority": priority,
                 "require_ac": payload.get("require_ac") is True,
                 "fallback": fallback if enabled else "wait",
                 "cloud_repo": cloud.get("repo") if cloud else None,
                 "cloud_branch": cloud.get("branch") if cloud else None,
                 "auto_approved": enabled and payload.get("approved") is True,
+                "approval_scope": scope if enabled else None,
                 "cloud_approved": bool(cloud and payload.get("cloud_approved") is True),
+                "cloud_approval_scope": cloud_scope if cloud else None,
                 "last_attempt_date": previous.get("last_attempt_date"),
+                "last_attempt_status": previous.get("last_attempt_status"),
+                "last_attempt_message": previous.get("last_attempt_message"),
                 "last_job_id": previous.get("last_job_id"),
                 "last_error": None}
         write_day_plan(plan)
         DAY_PLAN.clear()
         DAY_PLAN.update(plan)
         PLAN_RUNTIME.update({"status": "scheduled" if enabled else "off",
-                             "message": "Plan saved. The companion must stay open and the laptop must be awake." if enabled else "Automatic plan is off."})
+                             "message": "Plan saved. It uses local device time; the companion must stay open and the laptop must be awake." if enabled else "Automatic plan is off."})
     return plan_snapshot()
 
 def update_plan_attempt(day, status, message, job_id=None, error=None):
     with PLAN_LOCK:
         plan = dict(DAY_PLAN)
         plan["last_attempt_date"] = day
+        plan["last_attempt_status"] = status
+        plan["last_attempt_message"] = message
         plan["last_job_id"] = job_id
         plan["last_error"] = error
         write_day_plan(plan)
@@ -667,7 +730,7 @@ def run_day_plan_tick(now=None, status=None):
         PLAN_RUNTIME.update({"status": "scheduled", "message": "Waiting for today's plan window."})
         return
     if now.strftime("%H:%M") >= plan["end_time"]:
-        PLAN_RUNTIME.update({"status": "missed", "message": "Today's window ended while CloudPilot was unavailable. The plan will wait for its next selected day."})
+        update_plan_attempt(day, "missed", "Today's time window ended while CloudPilot was unavailable. No job ran; the plan will wait until the next selected day.")
         return
     path = Path(plan.get("project_path", ""))
     if not path.is_dir():
@@ -677,13 +740,21 @@ def run_day_plan_tick(now=None, status=None):
     if not record:
         PLAN_RUNTIME.update({"status": "needs_attention", "message": "The planned task is no longer detected in this project. Review the plan before it can run."})
         return
+    expected_scope = plan_approval_scope(path, plan["task"],
+        plan_provider(plan.get("fallback")),
+        plan.get("cloud_repo"), plan.get("cloud_branch"))
+    if plan.get("approval_scope") != expected_scope:
+        PLAN_RUNTIME.update({"status": "needs_attention", "message": "The saved task, project, or provider no longer matches its approval. Reopen the plan and approve it again."})
+        return
     status = status or device_status(path)
     ready, reason = local_plan_readiness(plan, status)
     if ready:
         job = {"id": uuid.uuid4().hex[:10], "task": plan["task"], "task_label": record["label"],
                "mode": "local", "status": "waiting", "project_path": str(path),
-               "command": record["command"], "placement_reason": "Automatic day plan: " + reason,
-               "job_limits": "Local Windows companion · one scheduled run per selected day · approved project task may create or update generated files; CloudPilot does not clean them up.",
+               "command": record["command"], "priority": plan.get("priority", "normal"),
+               "estimated_minutes": plan.get("estimated_minutes", 30),
+               "placement_reason": "Automatic day plan: " + reason,
+               "job_limits": "Local Windows companion · one scheduled run per selected day · priority applies only among waiting local jobs and never interrupts a running task · " + str(plan.get("estimated_minutes", 30)) + " minute estimate (not a timeout) · approved project task may modify any writable project file; CloudPilot does not clean outputs.",
                "output": "Started by your saved day plan. No automatic retry is enabled.",
                "created_at": time.time(), "automatic_plan": True}
         with LOCK:
@@ -694,11 +765,17 @@ def run_day_plan_tick(now=None, status=None):
                 update_plan_attempt(day, "already_running", "This task is already queued or running. The plan will not start a duplicate.", duplicate["id"])
                 return
             JOBS.insert(0, job)
-            QUEUE.append(job["id"])
+            queue_local_job(job["id"])
         update_plan_attempt(day, "running", "Started the approved local task. Check Activity for output.", job["id"])
+        return
+    if plan.get("fallback") == "skip":
+        update_plan_attempt(day, "skipped", "Skipped today's run because local limits were not met: " + reason)
         return
     PLAN_RUNTIME.update({"status": "waiting_resources", "message": reason})
     if plan.get("fallback") != "github-actions" or not plan.get("cloud_approved"):
+        return
+    if plan.get("cloud_approval_scope") != expected_scope:
+        PLAN_RUNTIME.update({"status": "needs_attention", "message": "The cloud destination no longer matches its approval. Review the repository and branch again."})
         return
     now_seconds = time.time()
     with PLAN_LOCK:
@@ -716,13 +793,18 @@ def run_day_plan_tick(now=None, status=None):
     if not cloud_task_support(path, record):
         PLAN_RUNTIME.update({"status": "needs_attention", "message": "This task is no longer eligible for the checked GitHub workflow."})
         return
-    # Record the day's attempt before the remote request. If the response is lost,
-    # do not silently submit the same cloud job again.
     update_plan_attempt(day, "cloud_starting", "Sending the approved workflow once. If status is unclear, check GitHub Actions before trying again.")
     try:
         job = dispatch_cloud(plan["task"], True, "Automatic day plan: local resources exceeded your saved limits. " + reason,
                              path, plan.get("cloud_repo"), plan.get("cloud_branch"))
-        update_plan_attempt(day, "cloud_queued", "Approved GitHub Actions job queued. Check Activity or GitHub Actions.", job["id"])
+        with LOCK:
+            stored = next((item for item in JOBS if item.get("id") == job.get("id")), None)
+            if stored:
+                stored["priority"] = plan.get("priority", "normal")
+                stored["estimated_minutes"] = plan.get("estimated_minutes", 30)
+                stored["automatic_plan"] = True
+        update_plan_attempt(day, "cloud_queued", "Approved GitHub Actions job queued. Estimated runtime is " +
+                            str(plan.get("estimated_minutes", 30)) + " minutes; this is not a timeout. Check Activity or GitHub Actions.", job["id"])
     except Exception as error:
         update_plan_attempt(day, "needs_attention", "Cloud request did not return a clear result. Check GitHub Actions before retrying; the plan will not submit again today.", error=str(error))
 
@@ -830,7 +912,7 @@ class Handler(BaseHTTPRequestHandler):
         reason = reason[:300]
         job = {"id": uuid.uuid4().hex[:10], "task": task, "task_label": record["label"],
                "mode": "local", "status": "waiting", "project_path": str(PROJECT),
-               "command": record["command"], "placement_reason": reason,
+               "command": record["command"], "priority": "normal", "estimated_minutes": None, "placement_reason": reason,
                "job_limits": "Runs on this laptop. The approved project task may create or update build/test outputs; CloudPilot does not clean up project files.",
                "output": "", "created_at": time.time()}
         with LOCK:
@@ -841,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "This same task is already waiting or running for the selected project. Check Activity before starting another copy."}, 409)
                 return
             JOBS.insert(0, job)
-            QUEUE.append(job["id"])
+            queue_local_job(job["id"])
         self.send_json({"job": {k: v for k, v in job.items() if k != "_command"}}, 202)
 
     def stop_job(self, job_id):
