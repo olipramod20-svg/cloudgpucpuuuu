@@ -1,7 +1,7 @@
 const providers=[
  {name:"Kaggle Notebooks",initials:"Ka",type:"GPU · Notebook sessions",kind:["gpu","cpu"],status:"Free with limits",badge:"badge-limited",hardware:"2× NVIDIA T4 (16 GB each) or CPU notebook; up to 12 hours/session and 20 GB saved output.",fit:"Notebook workflow; GPU quota and availability can vary. No general-purpose always-on GPU API.",url:"https://www.kaggle.com/docs/notebooks",action:"Open Kaggle"},
  {name:"Google Colab",initials:"Co",type:"GPU · Interactive notebooks",kind:["gpu","cpu"],status:"Free with limits",badge:"badge-limited",hardware:"Free CPU/GPU/TPU notebooks. GPU model and usage limits vary; free sessions can run up to 12 hours.",fit:"Manual notebook use; no guaranteed capacity or supported general job dispatch API.",url:"https://research.google.com/colaboratory/faq.html",action:"Open Colab"},
- {name:"Hugging Face ZeroGPU",initials:"HF",type:"GPU · Hosted Spaces",kind:["gpu"],status:"5 min/day",badge:"badge-limited",hardware:"Free account quota is 5 minutes of shared ZeroGPU use daily; GPU is allocated to eligible Spaces.",fit:"API-callable hosted model/demo endpoints; not arbitrary user code or a general VM.",url:"https://huggingface.co/docs/hub/spaces-zerogpu",action:"View ZeroGPU docs"},
+ {name:"Hugging Face ZeroGPU",initials:"HF",type:"GPU · Hosted Spaces",kind:["gpu"],status:"5 min/day",badge:"badge-limited",hardware:"Free account: 5 minutes of shared ZeroGPU GPU time; current docs name an RTX Pro 6000 Blackwell slice (48 GB), with quota resetting 24 hours after first use.",fit:"Only compatible hosted Gradio Spaces/API jobs; queue and shared capacity vary. Not arbitrary code or a general VM.",url:"https://huggingface.co/docs/hub/spaces-zerogpu",action:"View ZeroGPU docs"},
  {name:"Paperspace Gradient",initials:"Pa",type:"CPU + GPU · Notebooks",kind:["gpu","cpu"],status:"Free plan · capacity limits",badge:"badge-limited",hardware:"Free CPU C4 and GPU M4000 notebook options; up to 6 hours, one free notebook at a time; free machines are public.",fit:"Notebook-only free machines. Public-workspace constraint means do not send private code/data.",url:"https://docs.digitalocean.com/products/paperspace/pricing/",action:"Open Paperspace"},
  {name:"Lightning AI",initials:"Li",type:"CPU + GPU · Studios",kind:["gpu","cpu"],status:"Free studio + starter credits",badge:"badge-limited",hardware:"One free CPU Studio, 4-hour restarts. New accounts may receive starter GPU credits; some advertised credits require phone verification/card.",fit:"SDK/SSH-supported studios, but starter GPU access is limited and excess use can become billable. Keep excluded from auto-run until spend controls are verified.",url:"https://studio.lightning.ai/pricing/",action:"View pricing"},
  {name:"SageMaker Studio Lab",initials:"SL",type:"CPU + GPU · Jupyter",kind:["gpu","cpu"],status:"Existing users only",badge:"badge-closed",hardware:"GPU up to 4 hours per session and 4 hours per 24 hours; CPU up to 8 hours per 24 hours; 15 GB storage.",fit:"AWS says it is no longer open to new customers. Legacy accounts only; JupyterLab, not a new user integration.",url:"https://docs.aws.amazon.com/sagemaker/latest/dg/studio-lab-availability-change.html",action:"Check AWS status"},
@@ -11,25 +11,80 @@ const providers=[
  {name:"Cloudflare Workers",initials:"Cf",type:"CPU · Serverless functions",kind:["cpu"],status:"Free request quota",badge:"badge-free",hardware:"Free plan: 100,000 requests/day and 10 ms CPU per invocation; 128 MB memory.",fit:"Small control-plane endpoints only; not general-purpose job compute.",url:"https://developers.cloudflare.com/workers/platform/limits/",action:"View limits"}
 ];
 const $=id=>document.getElementById(id);
-let device={cores:navigator.hardwareConcurrency||null,ram:navigator.deviceMemory||null,gpu:false,gpuName:"Not exposed",battery:null,webgpu:false,cpuUsage:null,gpuUsage:null,ramUsed:null,ramAvailable:null};
+let device={cores:navigator.hardwareConcurrency||null,ram:navigator.deviceMemory||null,gpu:false,gpuName:"Not exposed",battery:null,webgpu:false,cpuUsage:null,gpuUsage:null,ramUsed:null,ramAvailable:null,diskAvailable:null,gpuTemperature:null};
+let dayPlanData=null,planFormLoaded=false;
 let activity=[],agentOnline=false,selectedProject=null,cloudInfo=null,serverJobs=[],pendingJob=null,pollTimer=null,activeFilter="all",providerQuery="";
 function meter(id,value){$(id).style.width=Math.max(8,Math.min(100,Number(value)||0))+"%"}
 function esc(value){return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))}
 async function api(path,options={}){const response=await fetch(path,{...options,cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||data.message||"The local companion request failed.");return data}
 function renderPower(){const b=device.battery;if(!b||b.available===false){$("power-value").textContent="Unavailable";$("power-note").textContent=agentOnline?"Battery details are not exposed on this device":"Browser does not expose battery status";meter("power-meter",8);return}const level=b.level??b.percent;$("power-value").textContent=b.charging?"Plugged in":level+"% battery";$("power-note").textContent=b.charging?"Power connected":"Battery may limit sustained workloads";meter("power-meter",level)}
-function renderDevice(){const c=device.cores,r=device.ram;$("device-source-note").textContent=agentOnline?"Local companion · "+(device.platform||"operating system unavailable"):"Browser estimates · start the Windows companion for live system details";$("cpu-value").textContent=c?c+" threads"+(device.cpuUsage!==null?" · "+device.cpuUsage+"% used":""):"Not exposed";$("cpu-note").textContent=agentOnline?((device.processor?device.processor+" · ":"")+(device.cpuUsage===null?"Sampling current system load":"Live system sample")):(c?"Browser hint only · start companion for live load":"Browser hid logical CPU count");meter("cpu-meter",device.cpuUsage!==null?device.cpuUsage:(c?Math.min(100,c*6):10));$("ram-value").textContent=r?r+" GB"+(device.ramUsed!==null?" · "+device.ramUsed+"% used":" hint"):"Not exposed";$("ram-note").textContent=agentOnline?"Installed memory; "+(device.ramAvailable??"—")+" GB currently available":(r?"Approximate browser hint · may be capped":"Browser hid the memory hint");meter("ram-meter",device.ramUsed!==null?device.ramUsed:(r?Math.min(100,r*4):10));$("gpu-value").textContent=device.gpu?device.gpuName:"Not detected";$("gpu-note").textContent=device.gpu?(device.gpuFree!==undefined?device.gpuFree+" MB free · "+(device.gpuUsage??"—")+"% used":"GPU visible in browser; dedicated memory unavailable"):"GPU details unavailable; NVIDIA details need nvidia-smi";meter("gpu-meter",device.gpuUsage??(device.gpu?35:8));renderPower();renderRouteAdvice()}
+function renderDevice(){
+ const c=device.cores,r=device.ram;
+ $("device-source-note").textContent=agentOnline?"Local companion · "+(device.platform||"operating system unavailable"):"Browser estimates · start the Windows companion for live system details";
+ $("cpu-value").textContent=c?c+" threads"+(device.cpuUsage!==null?" · "+device.cpuUsage+"% used":""):"Not exposed";
+ $("cpu-note").textContent=agentOnline?((device.processor?device.processor+" · ":"")+(device.cpuUsage===null?"Sampling current system load":"Live system sample")):(c?"Browser hint only · start companion for live load":"Browser hid logical CPU count");
+ meter("cpu-meter",device.cpuUsage!==null?device.cpuUsage:(c?Math.min(100,c*6):10));
+ $("ram-value").textContent=r?r+" GB"+(device.ramUsed!==null?" · "+device.ramUsed+"% used":" hint"):"Not exposed";
+ $("ram-note").textContent=agentOnline?"Installed memory; "+(device.ramAvailable??"—")+" GB currently available":(r?"Approximate browser hint · may be capped":"Browser hid the memory hint");
+ meter("ram-meter",device.ramUsed!==null?device.ramUsed:(r?Math.min(100,r*4):10));
+ $("gpu-value").textContent=device.gpu?device.gpuName:"Not detected";
+ const temp=device.gpuTemperature!==null?" · GPU "+device.gpuTemperature+"°C":"";
+ $("gpu-note").textContent=device.gpu?(device.gpuFree!==undefined?device.gpuFree+" MB free · "+(device.gpuUsage??"—")+"% used"+temp:"GPU visible in browser; dedicated memory unavailable"):"GPU details unavailable; NVIDIA details need nvidia-smi";
+ meter("gpu-meter",device.gpuUsage??(device.gpu?35:8));
+ $("disk-value").textContent=device.diskAvailable!==null?device.diskAvailable+" GB free":"Not exposed";
+ $("disk-note").textContent=agentOnline?"Free space on selected project drive":"Browser cannot read project disk space";
+ meter("disk-meter",device.diskAvailable!==null?Math.max(8,100-Math.min(100,device.diskAvailable*2)):8);
+ renderPower();renderRouteAdvice()
+}
 async function detectBrowserDevice(){device.cores=navigator.hardwareConcurrency||null;device.ram=navigator.deviceMemory||null;device.gpu=false;device.gpuFree=undefined;device.gpuUsage=null;device.gpuName="Not exposed";if(navigator.gpu){try{const adapter=await navigator.gpu.requestAdapter();if(adapter){device.gpu=true;device.webgpu=true;const info=adapter.info||{};device.gpuName=info.description||info.device||"WebGPU adapter available"}}catch(e){}}if(navigator.getBattery){try{const b=await navigator.getBattery();device.battery={level:Math.round(b.level*100),charging:b.charging};b.addEventListener("levelchange",()=>{device.battery={level:Math.round(b.level*100),charging:b.charging};renderPower()});b.addEventListener("chargingchange",()=>{device.battery={level:Math.round(b.level*100),charging:b.charging};renderPower()})}catch(e){}}renderDevice()}
-function applyAgentStatus(data){device.processor=data.processor||"";device.platform=data.platform||"";device.cores=data.logical_threads||device.cores;device.ram=data.ram?.total_gb||device.ram;device.ramUsed=data.ram?.used_percent??null;device.ramAvailable=data.ram?.available_gb??null;device.cpuUsage=data.cpu_usage??null;device.battery=data.battery;if(data.gpu?.available&&data.gpu.devices?.length){const g=data.gpu.devices[0];device.gpu=true;device.gpuName=g.name;device.gpuFree=g.memory_free_mb;device.gpuUsage=g.utilization_percent}else if(!device.webgpu){device.gpu=false;device.gpuName="Not detected";device.gpuFree=undefined;device.gpuUsage=null}$("cpu-note").title=data.cpu_usage_note||"";renderDevice()}
-function paintAgentStatus(online,message){agentOnline=online;$("agent-pill").innerHTML="<i></i> "+(online?"Companion connected":"Companion offline");const hosted=location.hostname.endsWith("github.io");$("agent-message").textContent=message||(online?"Device details stay on this laptop.":hosted?"This GitHub Pages preview cannot connect to your laptop. Download the repo and run start_windows.bat; it opens the working local app.":"Start start_windows.bat on Windows, then refresh this page.");$("select-project").disabled=!online}
+function applyAgentStatus(data){
+ device.processor=data.processor||"";device.platform=data.platform||"";
+ device.cores=data.logical_threads||device.cores;device.ram=data.ram?.total_gb||device.ram;
+ device.ramUsed=data.ram?.used_percent??null;device.ramAvailable=data.ram?.available_gb??null;
+ device.cpuUsage=data.cpu_usage??null;device.battery=data.battery;
+ device.diskAvailable=data.disk_available_gb??null;
+ if(data.gpu?.available&&data.gpu.devices?.length){const g=data.gpu.devices[0];device.gpu=true;device.gpuName=g.name;device.gpuFree=g.memory_free_mb;device.gpuUsage=g.utilization_percent;device.gpuTemperature=g.temperature_c??null}
+ else if(!device.webgpu){device.gpu=false;device.gpuName="Not detected";device.gpuFree=undefined;device.gpuUsage=null;device.gpuTemperature=null}
+ $("cpu-note").title=data.cpu_usage_note||"";$("gpu-note").title=(data.cpu_temperature_note||"CPU temperature unavailable")+(data.gpu?.note?" · "+data.gpu.note:"");
+ renderDevice()
+}
+function paintAgentStatus(online,message){
+ agentOnline=online;$("agent-pill").innerHTML="<i></i> "+(online?"Companion connected":"Companion offline");
+ const hosted=location.hostname.endsWith("github.io");
+ $("agent-message").textContent=message||(online?"Device details stay on this laptop.":hosted?"This GitHub Pages preview is view-only and cannot connect to your laptop. Download the app ZIP and start start_windows.bat on Windows.":"Start start_windows.bat on Windows, keep its window open, then refresh this local page.");
+ $("select-project").disabled=!online;
+ $("day-plan-form").disabled=!online||!selectedProject?.selected;
+ if(!online){$("day-plan-status").textContent=hosted?"Automatic day plans only run in the local app while the companion is open.":"Start the local companion to save or run a day plan."}
+}
 function renderProviders(filter=activeFilter){activeFilter=filter;const query=providerQuery.trim().toLowerCase();const list=providers.filter(p=>(filter==="all"||p.kind.includes(filter))&&(!query||[p.name,p.type,p.status,p.hardware,p.fit].some(v=>v.toLowerCase().includes(query))));$("providers-grid").innerHTML=list.map(p=>'<article class="provider-card"><div class="provider-header"><div class="provider-logo">'+esc(p.initials)+'</div><div><div class="provider-title">'+esc(p.name)+'</div><div class="provider-type">'+esc(p.type)+'</div></div><span class="provider-badge '+esc(p.badge)+'">'+esc(p.status)+'</span></div><p class="provider-spec">'+esc(p.hardware)+'</p><div class="provider-bottom"><small>'+esc(p.fit)+'</small><a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer">'+esc(p.action)+' ↗</a></div></article>').join("")||'<div class="no-tasks">No matching providers.</div>'}
 function updateCounts(){$("provider-count").textContent=providers.length;$("all-count").textContent=providers.length;$("gpu-count").textContent=providers.filter(p=>p.kind.includes("gpu")).length;$("cpu-count").textContent=providers.filter(p=>p.kind.includes("cpu")).length}
 function recommendedMode(){const overloaded=(device.cpuUsage!==null&&device.cpuUsage>=80)||(device.ramAvailable!==null&&device.ramAvailable<1.5);return overloaded&&cloudInfo?.available?"github-actions":"local"}
 function renderRouteAdvice(){const el=$("route-advice");if(!el)return;if(!selectedProject?.selected){el.textContent="Choose a project to get a local-first placement suggestion.";return}const overloaded=(device.cpuUsage!==null&&device.cpuUsage>=80)||(device.ramAvailable!==null&&device.ramAvailable<1.5);if(overloaded&&cloudInfo?.available){el.innerHTML="<strong>Suggestion: GitHub Actions</strong> · Local CPU or free RAM is tight. Review the job and approve sending this public repository to its standard runner.";return}if(overloaded&&!cloudInfo?.available){el.innerHTML="<strong>Suggestion: wait or run locally</strong> · The laptop looks busy and no eligible free cloud workflow is available.";return}if(device.cpuUsage===null){el.innerHTML="<strong>Suggestion: local</strong> · Device load is not available yet; the app will use your laptop unless you choose a cloud job.";return}el.innerHTML="<strong>Suggestion: local</strong> · The laptop has available CPU and memory. Review the command before it runs."}
+function currentPlanTask(){return selectedProject?.tasks?.find(task=>task.id===$("plan-task").value)}
+function updatePlanCloudOption(){
+ const option=[...$("plan-fallback").options].find(item=>item.value==="github-actions");
+ const task=currentPlanTask();const available=!!(cloudInfo?.available&&task?.cloud_supported);
+ option.disabled=!available;
+ if(!available&&$("plan-fallback").value==="github-actions")$("plan-fallback").value="wait";
+ $("plan-cloud-consent-wrap").classList.toggle("hidden",$("plan-fallback").value!=="github-actions");
+ const cloudConsent=$("plan-cloud-approval-text");if(cloudConsent)cloudConsent.textContent="If local limits are exceeded, I approve this task on "+(cloudInfo?.repo||"the eligible public repository")+" branch "+(cloudInfo?.branch||"the selected branch")+" through the checked GitHub Actions workflow. Only already-pushed code is used; no uncommitted laptop files are uploaded.";
+ $("day-plan-form").disabled=!agentOnline||!selectedProject?.selected;
+}
+function populatePlanTasks(tasks){
+ const select=$("plan-task"),previous=select.value,saved=dayPlanData?.plan?.task;
+ select.innerHTML=tasks?.length?tasks.map(task=>'<option value="'+esc(task.id)+'">'+esc(task.label)+" — "+esc(task.command)+'</option>').join(""):'<option value="">No supported task found</option>';
+ const wanted=[previous,saved].find(value=>tasks?.some(task=>task.id===value));
+ if(wanted)select.value=wanted;
+ $("day-plan-project").textContent=selectedProject?.selected?"Plan project: "+selectedProject.path:"Project: choose a folder first.";
+ const activeTask=tasks?.find(task=>task.id===select.value);$("plan-command").textContent=activeTask?"Command to run: "+activeTask.command:"Command: choose a supported task.";
+ updatePlanCloudOption()
+}
 function renderProject(data){
  selectedProject=data;
- if(!data.selected){$("project-summary").textContent=data.message||"Choose a folder to see supported tasks.";$("task-actions").replaceChildren();renderRouteAdvice();return}
+ if(!data.selected){$("project-summary").textContent=data.message||"Choose a folder to see supported tasks.";$("task-actions").replaceChildren();populatePlanTasks([]);renderRouteAdvice();return}
  const repo=data.repo?.repo?data.repo.repo+" · "+(data.repo.branch||"current branch"):"Local folder · no GitHub origin";
  $("project-summary").innerHTML="<strong>"+esc(data.path)+"</strong><span>"+esc(repo)+"</span>";
+ populatePlanTasks(data.tasks||[]);
  const actions=$("task-actions");actions.replaceChildren();
  if(!data.tasks?.length){actions.innerHTML='<div class="no-tasks">No supported task was detected. Node projects need a build/test script. Python tests need pyproject.toml, a tests folder, and pytest. Go projects need go.mod, go.sum, and Go installed.</div>';renderRouteAdvice();return}
  data.tasks.forEach(task=>{
@@ -44,9 +99,57 @@ function renderProject(data){
  renderRouteAdvice()
 }
 async function refreshProject(){try{renderProject(await api("/api/project"))}catch(e){}}
-async function refreshCloud(){try{cloudInfo=await api("/api/github");$("cloud-status").textContent=cloudInfo.available?cloudInfo.message+" Cloud runs use the checked CloudPilot workflow.":cloudInfo.message||"Cloud dispatch is unavailable.";if(selectedProject)renderProject(selectedProject)}catch(e){cloudInfo={available:false,message:e.message};$("cloud-status").textContent=e.message;renderRouteAdvice()}}
+async function refreshCloud(){
+ try{cloudInfo=await api("/api/github");$("cloud-status").textContent=cloudInfo.available?cloudInfo.message+" Cloud runs use the checked CloudPilot workflow.":cloudInfo.message||"Cloud dispatch is unavailable.";if(selectedProject)renderProject(selectedProject);updatePlanCloudOption()}
+ catch(e){cloudInfo={available:false,message:e.message};$("cloud-status").textContent=e.message;renderRouteAdvice();updatePlanCloudOption()}
+}
+function renderPlanStatus(data){
+ const runtime=data?.runtime||{},plan=data?.plan||{};
+ $("day-plan-state").textContent=plan.enabled?"Plan on":"Plan off";
+ $("day-plan-state").classList.toggle("is-on",!!plan.enabled);
+ const next=runtime.next_run?" Next planned start: "+new Date(runtime.next_run).toLocaleString()+".":"";
+ const differentProject=plan.project_path&&selectedProject?.selected&&plan.project_path!==selectedProject.path?" Saved plan project: "+plan.project_path+". Saving now will replace it with the selected project.":"";
+ $("day-plan-status").textContent=(runtime.message||"No plan saved.")+next+differentProject;
+ $("day-plan-form").disabled=!agentOnline||!selectedProject?.selected
+}
+function loadPlanForm(plan){
+ if(!plan)return;
+ $("plan-enabled").checked=!!plan.enabled;
+ $("plan-task").value=plan.task||$("plan-task").value;
+ $("plan-start").value=plan.start_time||"18:00";$("plan-end").value=plan.end_time||"22:00";
+ $("plan-max-cpu").value=plan.max_cpu_pct??75;$("plan-min-ram").value=plan.min_ram_gb??1.5;
+ $("plan-min-disk").value=plan.min_disk_gb??1;$("plan-require-ac").checked=plan.require_ac!==false;
+ $("plan-fallback").value=plan.fallback||"wait";
+ document.querySelectorAll(".plan-day").forEach(input=>{input.checked=(plan.days||[0,1,2,3,4,5,6]).includes(Number(input.value))});
+ $("plan-auto-approve").checked=!!plan.auto_approved;$("plan-cloud-approve").checked=!!plan.cloud_approved;
+ updatePlanCloudOption()
+}
+async function refreshDayPlan(applyForm=false){
+ try{
+  dayPlanData=await api("/api/day-plan");
+  if(applyForm&&!planFormLoaded){loadPlanForm(dayPlanData.plan);planFormLoaded=true}
+  renderPlanStatus(dayPlanData)
+ }catch(e){$("day-plan-status").textContent=agentOnline?"Could not read the saved day plan: "+e.message:"Start the local companion to create or run a day plan."}
+}
+async function saveDayPlan(){
+ const days=[...document.querySelectorAll(".plan-day:checked")].map(input=>Number(input.value));
+ const payload={enabled:$("plan-enabled").checked,approved:$("plan-auto-approve").checked,cloud_approved:$("plan-cloud-approve").checked,task:$("plan-task").value,days,start_time:$("plan-start").value,end_time:$("plan-end").value,max_cpu_pct:Number($("plan-max-cpu").value),min_ram_gb:Number($("plan-min-ram").value),min_disk_gb:Number($("plan-min-disk").value),require_ac:$("plan-require-ac").checked,fallback:$("plan-fallback").value};
+ const button=$("save-day-plan");button.disabled=true;button.textContent="Saving…";
+ try{dayPlanData=await api("/api/day-plan",{method:"POST",body:JSON.stringify(payload)});planFormLoaded=false;loadPlanForm(dayPlanData.plan);planFormLoaded=true;renderPlanStatus(dayPlanData)}
+ catch(e){$("day-plan-status").textContent=e.message}
+ finally{button.disabled=!agentOnline||!selectedProject?.selected;button.textContent="Save plan"}
+}
 async function refreshJobs(){try{const data=await api("/api/jobs");serverJobs=data.jobs||[];renderActivity();serverJobs.filter(j=>j.mode==="github-actions"&&["queued","in_progress","requested"].includes(j.status)).forEach(job=>api("/api/github/runs/"+job.id).then(()=>api("/api/jobs")).then(data=>{serverJobs=data.jobs||[];renderActivity()}).catch(()=>{}))}catch(e){}}
-async function connectAgent(){try{const status=await api("/api/status");paintAgentStatus(true,"Local companion connected · device details stay on this laptop.");applyAgentStatus(status);await refreshProject();await refreshCloud();await refreshJobs();if(!pollTimer)pollTimer=setInterval(async()=>{try{applyAgentStatus(await api("/api/status"));await refreshJobs();if(selectedProject?.repo?.repo)await refreshCloud()}catch(e){paintAgentStatus(false,"Companion disconnected. Restart start_windows.bat to reconnect.")}},5000)}catch(e){paintAgentStatus(false,"Start start_windows.bat on Windows, then refresh. Browser-only estimates remain available.");await detectBrowserDevice()}}
+async function connectAgent(){
+ try{
+  const status=await api("/api/status");paintAgentStatus(true,"Local companion connected · device checks stay on this laptop.");applyAgentStatus(status);
+  await refreshProject();await refreshCloud();await refreshJobs();await refreshDayPlan(true);
+  if(!pollTimer)pollTimer=setInterval(async()=>{
+   try{applyAgentStatus(await api("/api/status"));await refreshJobs();await refreshDayPlan(false);if(selectedProject?.repo?.repo)await refreshCloud()}
+   catch(e){paintAgentStatus(false,"Companion disconnected. Restart start_windows.bat to reconnect.")}
+  },5000)
+ }catch(e){paintAgentStatus(false,"Start start_windows.bat on Windows, then refresh the local dashboard. Browser-only hints remain available.");await detectBrowserDevice()}
+}
 async function pickProject(){try{const data=await api("/api/select-project",{method:"POST",body:"{}"});if(data.selected){renderProject(data);await refreshCloud()}}catch(e){$("agent-message").textContent=e.message}}
 function placementReason(mode){
  const overloaded=(device.cpuUsage!==null&&device.cpuUsage>=80)||(device.ramAvailable!==null&&device.ramAvailable<1.5);
@@ -110,6 +213,9 @@ $("provider-search").addEventListener("input",e=>{providerQuery=e.target.value;r
 $("refresh-hardware").addEventListener("click",()=>{if(agentOnline)api("/api/status").then(applyAgentStatus).catch(detectBrowserDevice);else detectBrowserDevice()});
 $("check-placement").addEventListener("click",preview);
 $("clear-activity").textContent="Clear previews";$("clear-activity").addEventListener("click",()=>{activity=[];renderActivity()});
+$("save-day-plan").addEventListener("click",saveDayPlan);
+$("plan-fallback").addEventListener("change",updatePlanCloudOption);
+$("plan-task").addEventListener("change",updatePlanCloudOption);
 $("select-project").addEventListener("click",pickProject);
 $("approve-check").addEventListener("change",()=>{$("confirm-run").disabled=!$("approve-check").checked});
 $("confirm-run").addEventListener("click",confirmJob);

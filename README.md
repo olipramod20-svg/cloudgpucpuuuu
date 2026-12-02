@@ -1,56 +1,44 @@
 # CloudPilot
 
-CloudPilot is a Windows-first helper for reviewing supported jobs and choosing whether to run them on your laptop or, for a narrow set of eligible public repositories, GitHub Actions.
+CloudPilot is a Windows-first, local-first job helper. Its optional Automatic Day Plan can run one previously approved supported task on selected days, subject to saved laptop limits.
 
 ## What works
 
-- The GitHub Pages site is a view-only preview. It can show the dashboard and provider links, but browsers cannot use it to control your laptop.
-- The Windows local app runs a small Python companion on 127.0.0.1. It reports CPU thread count, sampled CPU load, installed and available RAM, power/battery information, and NVIDIA GPU details when nvidia-smi is installed.
-- The dashboard detects these supported local tasks:
-  - Node.js: npm run build and/or npm run test when scripts exist in the selected package.json.
-  - Python: source compilation; tests when the project has pyproject.toml, a tests/ folder, and pytest available.
-  - Go: go build -mod=readonly ./... and go test -mod=readonly ./... when Go is installed and both go.mod and go.sum exist. Go tasks are local-only.
-- Before any task starts, the app shows its command and project and asks for approval. Jobs run in one local queue. Activity shows placement, reason, limits, status, and expandable output.
-- CloudPilot blocks another identical task for the same project while it is waiting or running. It never retries automatically. After a task ends, starting it again requires a new review and approval. Build and test code can create or update files; CloudPilot does not undo those changes.
-- A limited GitHub Actions integration supports the checked CloudPilot workflow on eligible public repositories. It uses ubuntu-latest, a 15-minute timeout, and read-only contents permission. The workflow checks out the selected pushed branch; uncommitted local files are not uploaded.
-- Kaggle and Colab remain manual notebook links. CloudPilot does not prepare or upload files to them. Review files yourself before manually sharing anything.
+- The GitHub Pages site is a view-only preview. It cannot read device details or start jobs on your laptop.
+- The Windows companion reports CPU threads and sampled load, RAM, battery/power, free space on the selected project drive, and NVIDIA GPU name/load/free memory when nvidia-smi is installed. NVIDIA GPU temperature is shown when reported. CPU temperature and non-NVIDIA GPU sensors are currently unavailable.
+- Supported local tasks:
+  - Node: npm build or test scripts detected in package.json.
+  - Python: source compilation; tests when pyproject.toml, tests/, and pytest are present.
+  - Go: build/test only when Go, go.mod, and go.sum are present. Go remains local-only.
+- Each manual job shows the command, folder, placement, reason, limits, status, and output. It requires approval before it starts. Local jobs share one queue and can be stopped.
+- The Automatic Day Plan stays off until you select a project and task, choose days/time and resource checks, and approve the exact recurring task. It can run at most once per selected day, only while the companion is open and the computer is awake. It checks current CPU load, available RAM, disk space, and optional plugged-in power before starting.
+- The day plan is a start-condition check, not a hard CPU/RAM/GPU throttle. A build or test may use more resources once started. Tasks may create or update project files. CloudPilot never cleans those files or automatically retries a task.
+- If you separately approve the exact public repository, branch, task, and workflow as a day-plan fallback, CloudPilot may dispatch the checked GitHub Actions workflow when local limits are exceeded. The workflow uses a standard ubuntu-latest runner, read-only contents permission, and a 15-minute timeout. It checks out code already pushed to the approved public branch; it does not upload this laptop’s uncommitted files.
+- The first version schedules supported CPU build/test tasks only. It does not automatically run GPU/AI jobs. Kaggle and Colab remain manual notebook links, and CloudPilot does not package or upload files to them.
 
 ## Start on Windows
 
-1. On the repository page, choose Code → Download ZIP, then extract the downloaded folder.
-2. Install Python 3.10 or later if it is not already installed: https://www.python.org/downloads/windows/
-3. Double-click start_windows.bat. If Windows asks, allow it to open the command window. Keep that window open while using CloudPilot.
-4. The dashboard opens at a local address. Check the top status says Companion connected, then choose a project folder.
-5. Choose Review suggested run or Review local, inspect the command, project path, placement reason, and limits, then approve if you want it to run.
+1. Choose Code → Download ZIP on the repository page and extract the ZIP.
+2. Install Python 3.10 or later if needed: https://www.python.org/downloads/windows/
+3. Double-click start_windows.bat and keep its command window open.
+4. Use the local dashboard it opens. Choose a project folder and confirm the status says Companion connected.
+5. To create a day plan, choose one detected task, select days and a local-time window, set the CPU/RAM/disk and power checks, check the one-time approval, then save the plan.
 
 ### If the companion is offline
 
-- Make sure you opened the dashboard launched by start_windows.bat, not the GitHub Pages preview.
-- Keep the black command window open. It shows startup errors and the local address.
-- If Python is missing or too old, install Python 3.10+ and double-click start_windows.bat again.
-- In the local dashboard, refresh the page after the companion starts.
+Make sure you opened the local dashboard from start_windows.bat, not GitHub Pages. Keep the command window open. Read any startup error there, install Python 3.10+ if requested, restart the batch file, then refresh the local dashboard.
 
-The companion has no third-party Python dependencies. It keeps device readings and local output on this computer.
+## Automatic Day Plan limits
 
-## Manual notebooks
+- Plans are saved locally in the user’s CloudPilot settings folder. They contain the selected project path and schedule, not credentials.
+- CloudPilot does not wake the laptop. If Windows sleeps or the companion closes during the selected window, no job starts.
+- The app records a maximum of one automatic attempt per selected day. After an unclear GitHub request, it will not silently submit another one that day; check GitHub Actions first.
+- GitHub Actions is CPU build/test only. It is available only when the GitHub CLI credential, public repository, selected branch, checked workflow, and task are eligible. CloudPilot does not treat it as a GPU provider or a general remote computer.
+- The app currently does not read provider GPU quotas or reset times. Provider cards remain research/manual links, not a shared quota pool.
+- Automatic GPU jobs, notebook submission, and cloud gaming are not available in this release. Free notebook allocation and queues are not guaranteed.
 
-Use the Kaggle or Colab buttons to open those services yourself. Their free access, GPU allocation, and session limits can change. CloudPilot does not automatically launch a notebook, select a GPU, package files, or upload code. Before you manually upload, inspect what you selected and remove secrets or private information.
+## Provider research and privacy
 
-## GitHub Actions setup and limits
+See docs/PROVIDER_RESEARCH.md for official links and the current provider comparison. Free offers and rules can change. CloudPilot does not rotate accounts/providers around queues or quotas and never starts paid compute, storage, trial usage, or overage.
 
-For cloud build/test jobs, the selected project must be a public GitHub repository containing .github/workflows/cloudpilot.yml. Install GitHub CLI and sign in locally with Actions read/write and Contents read permissions. CloudPilot reads the CLI credential on this computer; it is not sent to the browser or written into job inputs.
-
-The app dispatches only the checked workflow version. It supports the workflow’s Node/Python build and test paths, and the workflow may install project dependencies. Review project dependency files and workflow code before approving. Cloud jobs run code already pushed to the selected branch. CloudPilot does not upload your separate local folder.
-
-If a cloud request returns an unclear error, check the Activity panel and GitHub Actions before trying again. The app blocks matching jobs after they are recorded as queued or running, but the GitHub dispatch API does not provide a full transactional retry guarantee.
-
-## Limits and privacy
-
-- Free service availability, queues, and quotas can change. Provider cards are research links, not reservations or integrations.
-- The app does not combine multiple GPUs or provide cloud gaming.
-- GPU memory and usage detection currently depends on NVIDIA nvidia-smi; browser WebGPU hints are not a reliable measure of dedicated GPU memory.
-- Approved project scripts and tests can execute project code and change files. Review commands before approval. Python compileall may create __pycache__ files.
-- Job records stay in memory and disappear when the companion closes. The app does not automatically retry or clean project files.
-- GitHub Actions is the only integrated cloud workflow. Paid compute, trials, and overages are not enabled by CloudPilot.
-
-See docs/PROVIDER_RESEARCH.md for official provider links, current notes, and limits.
+Approved project scripts and tests can execute project code and change files. Review the task before enabling automatic runs. Before manually uploading anything to a notebook site, inspect the files yourself and remove secrets or private data.

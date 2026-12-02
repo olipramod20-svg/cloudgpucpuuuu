@@ -1,0 +1,25 @@
+name: CloudPilot validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate companion and dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Check Python syntax and day-plan rules
+        run: |
+          python -m py_compile agent.py tests/test_day_plan.py
+          python -m unittest discover -s tests -v
+      - name: Check dashboard JavaScript syntax
+        run: node --check app.js

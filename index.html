@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1020">
   <title>CloudPilot — Free Compute Dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=20261201-cloudpilot-next">
+  <link rel="stylesheet" href="styles.css?v=20261201-day-plan">
   <style>#confirm-overlay.hidden{display:none!important}</style>
 </head>
 <body>
@@ -18,6 +18,7 @@
         <a class="nav-item" href="#providers"><span>▦</span> Providers <span class="nav-count" id="provider-count">0</span></a>
         <a class="nav-item" href="#activity"><span>◷</span> Activity</a>
         <a class="nav-item" href="#setup"><span>?</span> Setup guide</a>
+        <a class="nav-item" href="#day-plan"><span>◷</span> Day plan</a>
       </nav>
       <div class="sidebar-bottom">
         <div class="safety-card"><span class="shield">⬡</span><div><strong>Free only mode</strong><small>Paid compute stays off</small></div><span class="toggle on" aria-label="Free-only mode enabled"><i></i></span></div>
@@ -44,6 +45,7 @@
         <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▦</span><span class="metric-label">MEMORY</span></div><div class="metric-value" id="ram-value">Checking…</div><div class="metric-foot" id="ram-note">Approximate browser hint</div><div class="meter"><span id="ram-meter"></span></div></article>
         <article class="metric-card"><div class="metric-top"><span class="metric-icon green">◉</span><span class="metric-label">GRAPHICS</span></div><div class="metric-value" id="gpu-value">Checking…</div><div class="metric-foot" id="gpu-note">WebGPU support varies by browser</div><div class="meter"><span id="gpu-meter"></span></div></article>
         <article class="metric-card"><div class="metric-top"><span class="metric-icon orange">⌁</span><span class="metric-label">POWER</span></div><div class="metric-value" id="power-value">Checking…</div><div class="metric-foot" id="power-note">Battery information may be unavailable</div><div class="meter"><span id="power-meter"></span></div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▤</span><span class="metric-label">DISK SPACE</span></div><div class="metric-value" id="disk-value">Checking…</div><div class="metric-foot" id="disk-note">Free space on selected project drive</div><div class="meter"><span id="disk-meter"></span></div></article>
       </div>
 
       <section class="project-panel" id="project-panel">
@@ -52,6 +54,33 @@
         <div class="route-advice" id="route-advice">Choose a project to get a local-first placement suggestion.</div>
         <div class="task-actions" id="task-actions"></div>
         <div class="cloud-status" id="cloud-status">Cloud Actions are available only for a public GitHub project with CloudPilot’s standard free-runner workflow.</div>
+      </section>
+
+      <section class="day-plan-panel" id="day-plan">
+        <div class="day-plan-heading"><div><div class="eyebrow">AUTOMATIC DAY PLAN · BETA</div><h2>Schedule one approved task</h2><p>CloudPilot checks the laptop while this companion is open and the laptop is awake. The first version schedules supported CPU build/test tasks; it does not automatically run GPU jobs.</p></div><span class="plan-state" id="day-plan-state">Plan off</span></div>
+        <div class="day-plan-status" id="day-plan-status" aria-live="polite">Choose a project in the local app to create a plan. No scheduled work starts by default.</div>
+        <fieldset id="day-plan-form" disabled>
+          <div class="plan-project" id="day-plan-project">Project: choose a folder first.</div>
+          <div class="plan-command-preview" id="plan-command">Command: choose a supported task.</div>
+          <div class="plan-grid">
+            <label>Approved task<select id="plan-task"><option value="">Choose a project first</option></select></label>
+            <label>Start time<input id="plan-start" type="time" value="18:00"></label>
+            <label>End time<input id="plan-end" type="time" value="22:00"></label>
+            <label>Run only below CPU use (%)<input id="plan-max-cpu" type="number" min="10" max="95" value="75"></label>
+            <label>Minimum free RAM (GB)<input id="plan-min-ram" type="number" min="0.5" max="256" step="0.5" value="1.5"></label>
+            <label>Minimum free disk (GB)<input id="plan-min-disk" type="number" min="0.5" max="1024" step="0.5" value="1"></label>
+          </div>
+          <div class="plan-days" role="group" aria-label="Days to run"><span>Run on</span><label><input class="plan-day" type="checkbox" value="0" checked> Mon</label><label><input class="plan-day" type="checkbox" value="1" checked> Tue</label><label><input class="plan-day" type="checkbox" value="2" checked> Wed</label><label><input class="plan-day" type="checkbox" value="3" checked> Thu</label><label><input class="plan-day" type="checkbox" value="4" checked> Fri</label><label><input class="plan-day" type="checkbox" value="5" checked> Sat</label><label><input class="plan-day" type="checkbox" value="6" checked> Sun</label></div>
+          <div class="plan-grid plan-options">
+            <label class="plan-check"><input id="plan-require-ac" type="checkbox" checked> Run only while plugged in</label>
+            <label>When the laptop is too busy<select id="plan-fallback"><option value="wait">Wait for laptop resources</option><option value="github-actions" disabled>Use eligible public GitHub Actions CPU job</option></select></label>
+          </div>
+          <p class="plan-limit-note">This plan allows at most one run per selected day. CPU/RAM/disk values are start checks, not hard limits; the task can use more resources after it starts. The task may change project files. CloudPilot does not automatically retry or clean outputs. CPU temperature is unavailable on this Windows setup; NVIDIA GPU temperature appears only if nvidia-smi reports it. GPU/AI tasks and free GPU cloud dispatch are not integrated yet.</p>
+          <label class="plan-approval"><input id="plan-auto-approve" type="checkbox"><span>I approve CloudPilot running this selected task in this selected project on the chosen days and times without asking me each time. I understand the task can change files.</span></label>
+          <label class="plan-approval plan-cloud-approval hidden" id="plan-cloud-consent-wrap"><input id="plan-cloud-approve" type="checkbox"><span id="plan-cloud-approval-text">If local limits are exceeded, I approve running this task through the checked GitHub Actions workflow for the named public repository and branch. Only already-pushed code is used; this laptop’s uncommitted files are not uploaded.</span></label>
+          <div class="plan-actions"><label class="plan-enable"><input id="plan-enabled" type="checkbox"> Enable this automatic plan</label><button class="button primary" id="save-day-plan">Save plan</button></div>
+        </fieldset>
+        <p class="plan-storage-note">Your plan and project path are stored in a local settings file on this computer. No token or credential is saved with the plan. The computer cannot wake itself for a scheduled run.</p>
       </section>
 
       <section class="setup-panel" id="setup">
@@ -89,6 +118,6 @@
       <footer>CloudPilot is a prototype. Free tiers can change and availability is never assumed. <a href="docs/PROVIDER_RESEARCH.md">Provider sources and notes</a>.</footer>
     </main>
   </div>
-  <script src="app.js?v=20261201-cloudpilot-next"></script>
+  <script src="app.js?v=20261201-day-plan"></script>
 </body>
 </html>
