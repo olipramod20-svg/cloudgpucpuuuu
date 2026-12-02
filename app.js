@@ -291,4 +291,4 @@ $("close-confirm").addEventListener("click",closeReview);
 $("cancel-confirm").addEventListener("click",closeReview);
 $("confirm-overlay").addEventListener("click",e=>{if(e.target.id==="confirm-overlay")closeReview()});
 document.querySelectorAll(".filter").forEach(button=>button.addEventListener("click",()=>{document.querySelectorAll(".filter").forEach(item=>item.classList.remove("active"));button.classList.add("active");renderProviders(button.dataset.filter)}));
-updateCounts();renderProviders();$("confirm-overlay").classList.add("hidden");$("approve-check").checked=false;$("confirm-run").disabled=true;detectBrowserDevice();connectAgent();
+renderWeeklyPlan();updateCounts();renderProviders();$("confirm-overlay").classList.add("hidden");$("approve-check").checked=false;$("confirm-run").disabled=true;detectBrowserDevice();connectAgent();
